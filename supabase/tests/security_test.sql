@@ -567,11 +567,16 @@ begin
 
   -- finish: 9 sent, 1 handed back (quota) — given-back rows don't count as an attempt
   perform public.finish_outbox((select jsonb_agg(jsonb_build_object('id', x, 'status',
-            case when x = ids[1] then 'queued' else 'sent' end, 'resend_id', 'r-' || x)) from unnest(ids) x));
+            case when x = ids[1] then 'queued' else 'sent' end, 'uncount', x = ids[1], 'resend_id', 'r-' || x)) from unnest(ids) x));
   if (select count(*) from public.email_outbox where status = 'sent' and sent_at > now() - interval '1 minute') <> 79 then
     raise exception 'FAIL: finish_outbox did not mark rows sent';
   end if;
-  if (select attempts from public.email_outbox where id = ids[1]) <> 0 then raise exception 'FAIL: requeue counted as attempt'; end if;
+  if (select attempts from public.email_outbox where id = ids[1]) <> 0 then raise exception 'FAIL: quota give-back counted as attempt'; end if;
+  -- A plain requeue (e.g. Resend 5xx) DOES count, so it can't retry forever.
+  update public.email_outbox set status = 'sending', attempts = 2 where id = ids[2];
+  perform public.finish_outbox(jsonb_build_array(jsonb_build_object('id', ids[2], 'status', 'queued', 'error', '500')));
+  if (select attempts from public.email_outbox where id = ids[2]) <> 2 then raise exception 'FAIL: 5xx requeue did not count as an attempt'; end if;
+  update public.email_outbox set status = 'sent', sent_at = now() where id = ids[2];
 end;
 $$;
 

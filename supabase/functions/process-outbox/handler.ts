@@ -42,6 +42,8 @@ interface Result {
   status: 'sent' | 'failed' | 'queued';
   resend_id?: string;
   error?: string;
+  /** Not really attempted (quota / ambiguous network error): don't count it. */
+  uncount?: boolean;
   subject?: string;
   html?: string;
   text?: string;
@@ -122,7 +124,9 @@ export function createHandler(env: Env) {
         headers: {
           Authorization: `Bearer ${env.RESEND_API_KEY}`,
           'Content-Type': 'application/json',
-          // Resend dedupes on this for 24h, so a retry after a timeout can't double-send.
+          // Resend dedupes on this for 24h. Retries that might already have been
+          // delivered (network errors) keep the same attempt number, so they reuse
+          // the key and can't double-send; definite failures (5xx) get a new one.
           'Idempotency-Key': `outbox-${row.id}-${row.attempts}`,
         },
         body: JSON.stringify({
@@ -135,7 +139,8 @@ export function createHandler(env: Env) {
         }),
       });
     } catch (e) {
-      return { ...base, status: row.attempts >= MAX_ATTEMPTS ? 'failed' : 'queued', error: `network: ${e}` };
+      // We can't tell whether Resend got it: retry with the same key (uncount).
+      return { ...base, status: 'queued', uncount: true, error: `network: ${e}` };
     }
     const body = await res.text();
     if (res.ok) {
@@ -143,7 +148,7 @@ export function createHandler(env: Env) {
       try { id = JSON.parse(body).id; } catch { /* ignore */ }
       return { ...base, status: 'sent', resend_id: id };
     }
-    if (res.status === 429) return { ...base, status: 'queued', error: `429 ${body}` };
+    if (res.status === 429) return { ...base, status: 'queued', uncount: true, error: `429 ${body}` };
     if (res.status >= 500) return { ...base, status: row.attempts >= MAX_ATTEMPTS ? 'failed' : 'queued', error: `${res.status} ${body}` };
     return { ...base, status: 'failed', error: `${res.status} ${body}` }; // 4xx: bad address, unverified domain…
   }
@@ -171,7 +176,7 @@ export function createHandler(env: Env) {
 
     for (const row of rows) {
       if (quotaHit) {
-        results.push({ id: row.id, status: 'queued', error: 'daily quota reached' });
+        results.push({ id: row.id, status: 'queued', uncount: true, error: 'daily quota reached' });
         continue;
       }
       let msg: Rendered;

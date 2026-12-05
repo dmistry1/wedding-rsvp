@@ -30,6 +30,7 @@ const fake = Deno.serve({ port: 0, onListen() {} }, async (req) => {
   const body = await req.json();
   if (sent.length >= quotaAfter) return new Response('{"name":"daily_quota_exceeded"}', { status: 429 });
   if (String((body.to as string[])[0]).includes('bounce@')) return new Response('{"message":"invalid to"}', { status: 422 });
+  if (String((body.to as string[])[0]).includes('flaky@')) return new Response('{"message":"internal"}', { status: 500 });
   sent.push({ headers: req.headers, body });
   return Response.json({ id: `re_${sent.length}` });
 });
@@ -113,5 +114,15 @@ Deno.test({ name: 'process-outbox end to end', sanitizeResources: false, sanitiz
     assertEquals(r.sent, 1);
     assertEquals(await sql(`select count(*) from email_outbox where to_email like 'q%' and status = 'queued'`), '2');
   });
+  await t.step('Resend 5xx: retried, then failed after 3 attempts (not forever)', async () => {
+    await sql(`update settings set daily_email_limit = 100, daily_email_reserve = 0`);
+    await sql(`insert into email_outbox (kind, to_email, subject, html, text, created_at) values ('bulk', 'flaky@example.com', 'Hi', '<p>Hi</p>', 'Hi', now() - interval '1 day')`);
+    for (let i = 1; i <= 3; i++) {
+      await call({ 'x-outbox-secret': 'cron-secret' });
+      const st = await sql(`select status || ':' || attempts from email_outbox where to_email = 'flaky@example.com'`);
+      assertEquals(st, i < 3 ? `queued:${i}` : 'failed:3');
+    }
+  });
+
   await fake.shutdown();
 });
