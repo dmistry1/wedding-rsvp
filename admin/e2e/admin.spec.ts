@@ -1,0 +1,210 @@
+import { expect, test, type Page } from '@playwright/test';
+import fs from 'node:fs';
+import { sql } from './db';
+
+const SHOTS = 'test-results/screens/';
+
+async function signIn(page: Page, email = 'admin1@example.com') {
+  await page.goto('/');
+  await page.getByLabel('Email').fill(email);
+  await page.getByRole('button', { name: /Sign in/ }).click();
+}
+
+test.beforeEach(({ page }) => {
+  page.on('pageerror', (e) => {
+    throw e;
+  });
+});
+
+test('non-admins are turned away', async ({ page }) => {
+  await signIn(page, 'stranger@example.com');
+  await expect(page.getByRole('alert')).toContainText('stranger@example.com isn’t authorized');
+  await expect(page.getByRole('link', { name: 'Guests' })).toHaveCount(0);
+});
+
+test('dashboard shows seeded numbers', async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByRole('heading', { name: 'RSVP tracker' })).toBeVisible();
+  const [{ invited }] = await sql<{ invited: string }>(
+    `select count(distinct g.id) invited from guests g join invitations i on i.guest_id = g.id join events e on e.id = i.event_id and e.is_active`);
+  await expect(page.locator('.kpi').filter({ hasText: 'Invited guests' }).locator('.kpi-value')).toHaveText(invited);
+  const table = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Headcount by event' }) });
+  await expect(table.locator('tbody tr')).toHaveCount(7);
+  await expect(page.getByRole('heading', { name: /Meal preference · Reception/ })).toBeVisible();
+  await expect(page.locator('.feed li').first()).toContainText('submitted their RSVP');
+  await page.screenshot({ path: SHOTS + 'dashboard.png', fullPage: true });
+
+  const [dl] = await Promise.all([page.waitForEvent('download'), table.getByRole('button', { name: 'Export CSV' }).click()]);
+  const csv = fs.readFileSync((await dl.path())!, 'utf8');
+  expect(csv).toContain('Event,Date,Invited,Attending,Adults attending,Kids attending,Declined,Pending');
+  expect(csv.trim().split('\n')).toHaveLength(8);
+});
+
+test('admin RSVP override is saved and logged', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Guests' }).click();
+  await page.getByLabel('Search').fill('rajesh');
+  await page.getByRole('button', { name: 'Rajesh Patel & Guest', exact: true }).click();
+  await page.getByLabel('Rajesh Patel RSVP for Ceremony').selectOption('attending');
+  await expect(page.getByText('RSVP updated')).toBeVisible();
+  const rows = await sql(`select r.status, r.source from responses r join invitations i on i.id = r.invitation_id
+    join guests g on g.id = i.guest_id join events e on e.id = i.event_id where g.first_name = 'Rajesh' and e.slug = 'ceremony'`);
+  expect(rows).toEqual([{ status: 'attending', source: 'admin' }]);
+  const log = await sql(`select actor from activity_log where action = 'admin_edit'`);
+  expect(log).toEqual([{ actor: 'admin1@example.com' }]);
+  await page.screenshot({ path: SHOTS + 'guests-expanded.png', fullPage: true });
+
+  await page.getByRole('link', { name: 'Dashboard' }).click();
+  await expect(page.locator('.feed li').first()).toContainText('admin1@example.com set Rajesh Patel & Guest → attending (Ceremony)');
+});
+
+test('add a party, edit a guest, add a plus-one, invite all', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Guests' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Party name').fill('The Testers');
+  await dlg.getByLabel('First guest: first name').fill('Tara');
+  await dlg.getByLabel('Last name').fill('Tester');
+  await dlg.getByLabel('Haldi').uncheck();
+  await dlg.getByRole('button', { name: 'Add party' }).click();
+  await expect(page.getByText('Party added')).toBeVisible();
+
+  // The new party opens expanded.
+  await page.getByLabel('Last name for Tara Tester').fill('Testerson');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Guest saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Add +1' }).click();
+  await expect(page.getByText('Plus-one added')).toBeVisible();
+  await expect(page.getByLabel('Guest of Tara RSVP for Ceremony')).toBeVisible();
+  // Plus-one inherits host's invitations (not Haldi).
+  await expect(page.getByLabel('Guest of Tara invited to Haldi')).not.toBeChecked();
+  await page.locator('th').filter({ hasText: /^Haldi/ }).getByRole('button', { name: 'invite all' }).click();
+  await expect(page.getByLabel('Guest of Tara invited to Haldi')).toBeChecked();
+  await expect(page.getByLabel('Tara Testerson invited to Haldi')).toBeChecked();
+});
+
+test('CSV import: preview, errors block, then import', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Guests' }).click();
+  await page.getByRole('button', { name: 'Import CSV' }).click();
+  const dlg = page.getByRole('dialog');
+
+  const [tpl] = await Promise.all([page.waitForEvent('download'), dlg.getByRole('button', { name: 'Download template' }).click()]);
+  expect(fs.readFileSync((await tpl.path())!, 'utf8')).toContain('party_key,party_label,side');
+
+  const bad = 'party_key,party_label,first_name,last_name,events\nnew-fam,New Family,Ana,Lopez,ceremony;nope\n';
+  await dlg.locator('input[type=file]').setInputFiles({ name: 'bad.csv', mimeType: 'text/csv', buffer: Buffer.from(bad) });
+  await expect(dlg.getByText('unknown event: nope')).toBeVisible();
+  await expect(dlg.getByRole('button', { name: /^Import/ })).toBeDisabled();
+
+  const good = [
+    'Party Key,Party Label,Side,Tags,First Name,Last Name,Email,Is Child,Plus One,Events',
+    'new-fam,"The Lopez Family",bride,"family;cousins",Ana,López,ana@example.org,no,yes,ceremony;reception',
+    'new-fam,,,,Leo,López,,yes,no,ceremony;reception',
+  ].join('\n');
+  await dlg.locator('input[type=file]').setInputFiles({ name: 'good.csv', mimeType: 'text/csv', buffer: Buffer.from(good) });
+  await expect(dlg.getByText('Preview: nothing has been saved yet.')).toBeVisible();
+  await expect(dlg.getByText('2 new guests, 0 updated, 1 plus-ones added')).toBeVisible();
+  expect(await sql(`select 1 from parties where external_key = 'new-fam'`)).toHaveLength(0);
+  await page.screenshot({ path: SHOTS + 'import.png' });
+  await dlg.getByRole('button', { name: 'Import 2 rows' }).click();
+  await expect(page.getByText('Imported 2 rows')).toBeVisible();
+  await page.getByLabel('Search').fill('lopez');
+  await expect(page.getByRole('button', { name: 'The Lopez Family', exact: true })).toBeVisible();
+  const g = await sql<{ n: string }>(`select count(*) n from guests g join parties p on p.id = g.party_id where p.external_key = 'new-fam'`);
+  expect(g[0].n).toBe('3');
+});
+
+test('CSV export has a column per event and per question', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Guests' }).click();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
+  const csv = fs.readFileSync((await dl.path())!, 'utf8');
+  const [header] = csv.split('\r\n');
+  for (const col of ['RSVP: Haldi', 'RSVP: Reception', 'Meal preference (Reception)', 'Arrival date', 'events']) expect(header).toContain(col);
+  const [{ n }] = await sql<{ n: string }>(`select count(*) n from guests`);
+  expect(csv.trim().split('\r\n')).toHaveLength(Number(n) + 1);
+  expect(csv).toContain('Sofía'); // UTF-8 preserved
+});
+
+test('follow-up list shows only parties still to respond', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Guests' }).click();
+  await page.getByRole('tab', { name: /Follow-up/ }).click();
+  await expect(page.getByRole('cell', { name: /Rajesh Patel & Guest/ })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /The Shah Family/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Copy \d+ emails/ })).toBeEnabled();
+});
+
+test('events: edit time in venue timezone, reorder, hide', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Events' }).click();
+  await page.getByRole('row', { name: /Sangeet/ }).getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel(/Starts/).fill('2027-10-01T19:30');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Event saved')).toBeVisible();
+  const [{ starts_at }] = await sql<{ starts_at: Date }>(`select starts_at from events where slug = 'sangeet'`);
+  expect(starts_at.toISOString()).toBe('2027-10-02T02:30:00.000Z'); // 7:30 PM in Los Cabos (UTC-7)
+
+  await page.getByRole('button', { name: 'Move Mehndi up' }).click();
+  await expect(page.locator('tbody tr').first()).toContainText('Mehndi');
+
+  await page.getByRole('row', { name: /Pithi/ }).getByRole('button', { name: 'Hide' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Hide event' }).click();
+  await expect(page.getByRole('row', { name: /Pithi/ })).toContainText('Hidden');
+
+  // Deleting an event with RSVPs is refused with a helpful message.
+  await page.getByRole('button', { name: 'Delete Haldi' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('Deactivate it instead of deleting it')).toBeVisible();
+  await sql(`update events set is_active = true where slug = 'pithi'`);
+});
+
+test('questions: add with live preview; answered questions get deactivated not deleted', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Questions' }).click();
+  await page.getByRole('button', { name: 'Add question' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Question', { exact: true }).fill('Need airport transfer?');
+  await dlg.getByLabel('Answer type').selectOption('single_select');
+  await dlg.getByRole('textbox', { name: 'Option 1' }).fill('Yes, arriving SJD');
+  await dlg.getByRole('textbox', { name: 'Option 2' }).fill('No thanks');
+  // Preview is the real widget renderer (inside Shadow DOM).
+  await expect(dlg.locator('.preview-host').getByText('Need airport transfer?')).toBeVisible();
+  await expect(dlg.locator('.preview-host').getByText('Yes, arriving SJD')).toBeVisible();
+  await page.screenshot({ path: SHOTS + 'question-editor.png' });
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Question added')).toBeVisible();
+  expect(await sql(`select options from questions where label = 'Need airport transfer?'`)).toEqual([{ options: ['Yes, arriving SJD', 'No thanks'] }]);
+
+  await page.getByRole('button', { name: 'Delete “Meal preference”' }).click();
+  await expect(page.getByText(/answers would be lost/)).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();
+  await expect(page.getByRole('row', { name: /Meal preference/ })).toContainText('Hidden');
+  await sql(`update questions set is_active = true where label = 'Meal preference'`);
+});
+
+test('settings: close RSVPs and manage admins', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Close RSVPs' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close RSVPs' }).click();
+  await expect(page.locator('.pill')).toHaveText('Closed');
+  expect(await sql(`select rsvp_open from settings`)).toEqual([{ rsvp_open: false }]);
+  await page.getByRole('button', { name: 'Open RSVPs' }).click();
+  await expect(page.locator('.pill')).toHaveText('Open');
+
+  await page.getByLabel('RSVP deadline (America/Mazatlan)').fill('2027-08-01T23:59');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+  const [{ rsvp_deadline }] = await sql<{ rsvp_deadline: Date }>(`select rsvp_deadline from settings`);
+  expect(rsvp_deadline.toISOString()).toBe('2027-08-02T06:59:00.000Z');
+
+  await page.getByLabel('New admin email').fill('Partner@Example.com');
+  await page.getByRole('button', { name: 'Add admin' }).click();
+  await expect(page.getByText('partner@example.com', { exact: true })).toBeVisible();
+  await page.getByRole('listitem').filter({ hasText: 'partner@example.com' }).getByRole('button', { name: 'Remove' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByText('partner@example.com', { exact: true })).toHaveCount(0);
+});

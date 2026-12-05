@@ -6,7 +6,7 @@ A custom RSVP system with three parts:
 - **Admin UI**: hosted on GitHub Pages (phase 3).
 - **Supabase**: Postgres, Auth and Edge Functions, behind both of them.
 
-> Status: **Phases 1 (database) and 2 (guest widget) complete.** Later phases will extend this README.
+> Status: **Phases 1–3 (database, guest widget, admin UI) complete.** Phase 4 adds email; phase 5 adds deploy workflows.
 
 ## Layout
 
@@ -17,6 +17,10 @@ supabase/
   tests/security_test.sql  security + RPC tests (runs in a rolled-back transaction)
   tests/local/             stub that lets tests run on plain Postgres
   config.jsonc             Supabase CLI config (sign-ups disabled)
+admin/                     admin SPA (React) → dist/, served at /admin on GitHub Pages
+  src/pages/               Dashboard, Guests, Events, Questions, Settings
+  dev/local-backend.ts     dev-only: runs PostgREST locally + issues local admin tokens
+  e2e/                     Playwright tests
 widget/                    guest RSVP widget → dist/rsvp.js (one file, ~11 KB gzipped)
   src/                     app.ts (flow), logic.ts (rules), questions.ts, api.ts, styles.css
   index.html               dev page imitating Squarespace, with hostile CSS
@@ -63,7 +67,9 @@ echo 'export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"' >> ~/.zshrc && so
    Then open Dashboard → **Advisors → Security Advisor** and **Performance Advisor**. Both should be clean.
 6. **Auth settings** (Dashboard → Authentication):
    - *Sign In / Providers* → turn **off** "Allow new users to sign up". Admins are added by invitation (step 7).
-   - *URL Configuration* → set Site URL / Redirect URLs to your GitHub Pages admin URL (set this in phase 3).
+   - *URL Configuration* → Site URL **and** Redirect URLs: `https://dmistry1.github.io/wedding-rsvp/admin/`
+     (add `http://localhost:5173/` too if you'll run the admin locally against the hosted project).
+   - *Emails → Magic Link* template: optional, but you can brand it.
 7. **Admins:** the seed adds `admin1@example.com` / `admin2@example.com` as placeholders. In the SQL editor:
    ```sql
    insert into public.admins (email) values ('you@example.com'), ('partner@example.com');
@@ -172,3 +178,67 @@ Attributes on the div override these: `data-primary`, `data-on-primary`, `data-b
 For example, `<div id="nd-rsvp" data-primary="#1f4e5f"></div>`.
 
 Set **Settings → `rsvp_page_url`** to this page's URL so email links come back to it.
+
+## Phase 3: admin UI
+
+Screens:
+- **Dashboard:** RSVP tracker with live updates.
+- **Guests:** search, filters, inline editing, invitation/RSVP grid, follow-up list, CSV import/export.
+- **Events.**
+- **Questions:** with a live preview.
+- **Settings:** including the admins list.
+
+### Run it locally
+
+Against the local database (no Supabase account or email needed):
+
+```sh
+brew install postgrest          # once
+scripts/dev-db.sh               # prints LOCAL_DB_URL=...
+LOCAL_DB_URL='<printed url>' npm run dev:admin
+# open the printed URL, sign in as admin1@example.com (no email is sent locally)
+```
+
+Locally, the dev server runs PostgREST (the same API server Supabase uses) against your local database and hands out locally signed admin tokens.
+All reads and writes still go through the real RLS policies.
+Realtime isn't available locally, so the dashboard polls every 30 seconds instead.
+
+Against your hosted project (real magic-link login): copy `admin/.env.example` to `admin/.env.local`, fill it in, then run `npm run dev:admin`.
+
+### Tests
+
+```sh
+cd admin && npx playwright test     # 10 browser tests on a throwaway DB
+```
+
+### CSV import format
+
+One row per guest. Download the template from **Guests → Import CSV**.
+
+| Column | Notes |
+|---|---|
+| `party_key` * | Stable id for the party, e.g. `shah-family`. Rows with the same key form one party. |
+| `party_label` * | Required the first time a party appears. |
+| `side` | `bride` / `groom` / `both` |
+| `tags` | Separated by `;` |
+| `party_email`, `notes` | Optional |
+| `guest_key` | Optional stable id; defaults to `party_key:first-last` |
+| `first_name` *, `last_name`, `email`, `phone` | |
+| `is_child` | `yes` / `no` |
+| `plus_one` | `yes` adds an unnamed plus-one invited to the same events |
+| `events` | `all` or event slugs separated by `;` |
+
+How an import behaves:
+- Every import shows a **preview first**, and nothing is saved until you click Import.
+- Any error means nothing is imported.
+- Re-importing updates existing parties and guests, matched by their keys.
+- Blank cells leave existing values unchanged.
+- Guests missing from the file are never deleted.
+- Invitations that already have a response are never removed.
+
+### Safety rails
+
+- A question that has answers can't be deleted or have its type changed. You're offered "deactivate" instead.
+- An event with responses can't be deleted. Hide it instead.
+- The last admin can't be removed.
+- RSVPs you enter on a guest's behalf are logged as `admin_edit`, with your email.

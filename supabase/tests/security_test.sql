@@ -424,6 +424,93 @@ begin
 end;
 $$;
 
+-- -----------------------------------------------------------------------------
+-- 11. Admin RPCs: refused for non-admins, correct for admins
+-- -----------------------------------------------------------------------------
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"role": "authenticated", "email": "stranger@example.test"}';
+do $$
+declare got text;
+begin
+  begin perform public.admin_dashboard(); got := 'no error'; exception when others then got := sqlerrm; end;
+  if got <> 'NOT_ADMIN' then raise exception 'FAIL: non-admin admin_dashboard -> %', got; end if;
+  begin perform public.admin_import('[]'::jsonb, false); got := 'no error'; exception when others then got := sqlerrm; end;
+  if got <> 'NOT_ADMIN' then raise exception 'FAIL: non-admin admin_import -> %', got; end if;
+  raise notice 'PASS 11: admin RPCs refuse non-admins';
+end;
+$$;
+
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"role": "authenticated", "email": "test-admin@example.test"}';
+do $$
+declare d jsonb; ev jsonb; res jsonb; n int; got text;
+begin
+  d := public.admin_dashboard();
+  select x into ev from jsonb_array_elements(d -> 'events') x where x ->> 'name' = 'Test E1';
+  -- Party A responded earlier in this test: a1+a2+plus-one attending E1 (3 invited from A + 1 from B)
+  if (ev ->> 'invited')::int <> 4 or (ev ->> 'attending')::int <> 3 or (ev ->> 'pending')::int <> 1 then
+    raise exception 'FAIL: dashboard E1 counts wrong: %', ev;
+  end if;
+  if (select count(*) from jsonb_array_elements(d -> 'answers') x where x ->> 'label' = 'T room block') <> 1 then
+    raise exception 'FAIL: dashboard missing answer summary';
+  end if;
+  if jsonb_array_length(public.admin_guest_list() -> 'parties') < 2 then
+    raise exception 'FAIL: admin_guest_list empty';
+  end if;
+
+  -- Import: dry run changes nothing; errors block everything; real run applies.
+  res := public.admin_import(jsonb_build_array(
+    jsonb_build_object('party_key', 'zz-import', 'party_label', 'Imported Family', 'first_name', 'Imp', 'last_name', 'One',
+                       'events', 'zz-test-e1', 'plus_one', 'yes'),
+    jsonb_build_object('party_key', 'zz-import', 'first_name', 'Imp', 'last_name', 'Two', 'is_child', 'yes', 'events', 'zz-test-e1')), true);
+  if (res ->> 'applied')::boolean or (res ->> 'guests_created')::int <> 2 or (res ->> 'plus_ones_created')::int <> 1
+     or exists (select 1 from public.parties where external_key = 'zz-import') then
+    raise exception 'FAIL: dry run wrong or not rolled back: %', res;
+  end if;
+  res := public.admin_import(jsonb_build_array(
+    jsonb_build_object('party_key', 'zz-import', 'party_label', 'Imported Family', 'first_name', 'Imp'),
+    jsonb_build_object('party_key', 'zz-import', 'first_name', 'Bad', 'events', 'no-such-event')), false);
+  if (res ->> 'applied')::boolean or jsonb_array_length(res -> 'errors') <> 1
+     or exists (select 1 from public.parties where external_key = 'zz-import') then
+    raise exception 'FAIL: import with errors must apply nothing: %', res;
+  end if;
+  res := public.admin_import(jsonb_build_array(
+    jsonb_build_object('party_key', 'zz-import', 'party_label', 'Imported Family', 'first_name', 'Imp', 'last_name', 'One',
+                       'events', 'zz-test-e1', 'plus_one', 'yes')), false);
+  select count(*) into n from public.guests g join public.parties p on p.id = g.party_id
+    join public.invitations i on i.guest_id = g.id where p.external_key = 'zz-import';
+  if not (res ->> 'applied')::boolean or n <> 2 then
+    raise exception 'FAIL: import did not apply (% invitations): %', n, res;
+  end if;
+  -- Re-import is an update, not a duplicate.
+  res := public.admin_import(jsonb_build_array(
+    jsonb_build_object('party_key', 'zz-import', 'first_name', 'Imp', 'last_name', 'One', 'phone', '+1 555-0000')), false);
+  if (res ->> 'guests_updated')::int <> 1 or (res ->> 'guests_created')::int <> 0 then
+    raise exception 'FAIL: re-import duplicated: %', res;
+  end if;
+
+  -- Admin RSVP override is logged as admin_edit with the admin's email.
+  insert into public.responses (invitation_id, status, source)
+  select i.id, 'attending', 'admin' from public.invitations i
+  where i.guest_id = current_setting('t.b1')::uuid;
+  if not exists (select 1 from public.activity_log where action = 'admin_edit' and actor = 'test-admin@example.test'
+                 and party_id = current_setting('t.pb')::uuid) then
+    raise exception 'FAIL: admin edit not logged';
+  end if;
+
+  -- Questions with answers can't be deleted; events with responses can't be deleted.
+  begin delete from public.questions where id = current_setting('t.q_room')::uuid; got := 'deleted';
+  exception when others then got := sqlerrm; end;
+  if got <> 'QUESTION_HAS_ANSWERS' then raise exception 'FAIL: question delete -> %', got; end if;
+  begin delete from public.events where id = current_setting('t.e1')::uuid; got := 'deleted';
+  exception when others then got := sqlerrm; end;
+  if got <> 'EVENT_HAS_RESPONSES' then raise exception 'FAIL: event delete -> %', got; end if;
+  raise notice 'PASS 12: dashboard, guest list, import (dry run / atomic / upsert), audit log, delete guards';
+end;
+$$;
+
 reset role;
 \echo 'ALL TESTS PASSED'
 rollback;
