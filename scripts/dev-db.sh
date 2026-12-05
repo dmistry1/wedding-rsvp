@@ -23,7 +23,7 @@ if [[ ! -d "$DIR/pg" ]]; then
   "${PSQL[@]}" -d postgres -c 'create database rsvp'
   "${PSQL[@]}" -d rsvp -f supabase/tests/local/supabase_stub.sql
   for f in supabase/migrations/*.sql; do "${PSQL[@]}" -d rsvp -f "$f"; done
-  "${PSQL[@]}" -d rsvp -f supabase/seed.sql 2>&1 | grep -v NOTICE || true
+  "${PSQL[@]}" -d rsvp --single-transaction -f supabase/seed.sql 2>&1 | grep -v NOTICE || true
   echo "created local db with dummy seed"
 elif ! running; then
   pg_ctl -D "$DIR/pg" -o "-p $PORT -k $DIR -c listen_addresses=''" -l "$DIR/pg.log" -w start >/dev/null

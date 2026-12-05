@@ -16,5 +16,5 @@ PSQL=(psql -h "$DIR" -p "$PORT" -U postgres -d postgres -v ON_ERROR_STOP=1 -q)
 
 "${PSQL[@]}" -f supabase/tests/local/supabase_stub.sql
 for f in supabase/migrations/*.sql; do echo "migrate: $f"; "${PSQL[@]}" -f "$f"; done
-echo "seed: supabase/seed.sql"; "${PSQL[@]}" -f supabase/seed.sql 2>&1 | grep -v NOTICE || true
+echo "seed: supabase/seed.sql"; "${PSQL[@]}" --single-transaction -f supabase/seed.sql 2>&1 | grep -v NOTICE || true
 "${PSQL[@]}" -f supabase/tests/security_test.sql 2>&1 | sed 's/^psql:[^ ]* NOTICE:  //' | grep -v '^$'

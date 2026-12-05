@@ -7,7 +7,8 @@
 -- your real guest list after you've imported it.
 -- =============================================================================
 
-begin;
+-- No begin/commit here: `supabase db push --include-seed` already runs the
+-- seed in a transaction, and the local scripts use psql --single-transaction.
 
 do $$
 begin
@@ -75,7 +76,7 @@ insert into public.questions (label, help_text, type, options, required, scope, 
 -- invite: all = every event | day3 = Baraat+Ceremony+Reception | wedding = Ceremony+Reception
 -- mode:   full = everyone responded | partial = only first guest | pending
 -- -----------------------------------------------------------------------------
-create temp table seed_party (idx int, key text, label text, side public.party_side, tags text[], invite text, mode text) on commit drop;
+create temp table seed_party (idx int, key text, label text, side public.party_side, tags text[], invite text, mode text);
 insert into seed_party values
   ( 1, 'shah',      'The Shah Family',          'bride', '{family,close}',  'all',     'full'),
   ( 2, 'patel-raj', 'Raj & Anjali Patel',       'bride', '{family}',        'all',     'full'),
@@ -108,7 +109,7 @@ insert into seed_party values
 
 -- host = first name of the guest this person is a plus-one of ('' = not a plus-one)
 -- first = null means an unnamed plus-one
-create temp table seed_guest (key text, ord int, first text, last text, email text, phone text, child boolean, host text, p1_allowed boolean) on commit drop;
+create temp table seed_guest (key text, ord int, first text, last text, email text, phone text, child boolean, host text, p1_allowed boolean);
 insert into seed_guest values
   ('shah', 0, 'Rakesh', 'Shah', 'rakesh.shah@example.com', '+1 555-0101', false, '', false),
   ('shah', 1, 'Meena', 'Shah', 'meena.shah@example.com', null, false, '', false),
@@ -297,4 +298,4 @@ select q.id, p.id, to_jsonb('So sorry we can''t make it. Congratulations!'::text
 from public.questions q, public.parties p
 where q.label = 'Message to the couple' and p.external_key = 'seed-chen';
 
-commit;
+drop table seed_party, seed_guest;
