@@ -1,0 +1,55 @@
+# Nightly encrypted database backup, kept 30 days as a workflow artifact.
+# This repo is public, so the dump is encrypted (AES-256, gpg) before it is
+# uploaded; without BACKUP_PASSPHRASE the artifact is unreadable.
+# Needs secrets: SUPABASE_DB_URL (session pooler URL, IPv4), BACKUP_PASSPHRASE.
+# Restore: see README → Backups.
+name: Nightly backup
+on:
+  schedule:
+    - cron: '41 9 * * *'   # ~2:41 AM in Los Cabos
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Check secrets
+        id: check
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$PASSPHRASE" ]; then
+            echo "::notice::SUPABASE_DB_URL or BACKUP_PASSPHRASE not set; skipping."; echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install pg_dump 17
+        if: steps.check.outputs.skip != '1'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -yq postgresql-client-17
+      - name: Dump, verify, encrypt
+        if: steps.check.outputs.skip != '1'
+        run: |
+          set -euo pipefail
+          umask 077
+          stamp=$(date -u +%Y-%m-%d)
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --format=custom --no-owner \
+            --schema=public --schema=private --file=rsvp.dump
+          # Sanity check: the dump is readable and contains the guest list.
+          grep -q 'TABLE DATA public guests' < <(/usr/lib/postgresql/17/bin/pg_restore --list rsvp.dump)
+          ls -l rsvp.dump
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+            --output "rsvp-$stamp.dump.gpg" rsvp.dump 3<<<"$PASSPHRASE"
+          shred -u rsvp.dump
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.skip != '1'
+        with:
+          name: rsvp-backup-${{ env.STAMP }}
+          path: rsvp-*.dump.gpg
+          retention-days: 30
+          if-no-files-found: error

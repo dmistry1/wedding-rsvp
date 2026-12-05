@@ -1,0 +1,74 @@
+# Runs every test on every push and pull request: database security tests,
+# the email function, and both browser test suites, on throwaway databases.
+# Uses no secrets and never touches the real Supabase project.
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PG_BIN: /usr/lib/postgresql/17/bin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Install PostgreSQL 17 and PostgREST
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -yq postgresql-17
+          sudo systemctl stop postgresql || true
+          gh release download v16.7 -R PostgREST/postgrest --pattern 'postgrest-v16.7-linux-static-x86-64.tar.xz' -D /tmp/pgrst
+          sudo tar -xJf /tmp/pgrst/*.tar.xz -C /usr/local/bin
+          postgrest --version
+      - run: npm ci
+      - name: Type-check
+        run: |
+          npx tsc --noEmit -p widget
+          npx tsc --noEmit -p admin
+          deno check supabase/functions/process-outbox/index.ts
+      - name: Database security tests
+        run: npm run test:db
+      - name: Email function tests
+        run: npm run test:email
+      - name: Build and scan for leaked secrets
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: sb_publishable_ci_placeholder
+        run: |
+          npm run build:widget
+          npm run build:admin
+          scripts/check-build.sh widget/dist admin/dist
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+      - name: Widget browser tests
+        working-directory: widget
+        run: npx playwright test
+      - name: Admin browser tests
+        working-directory: admin
+        run: npx playwright test
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            widget/test-results
+            admin/test-results
+          retention-days: 7

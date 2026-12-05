@@ -1,0 +1,63 @@
+# Builds the widget and admin and publishes them to GitHub Pages:
+#   https://<user>.github.io/wedding-rsvp/widget/rsvp.js   (Squarespace loads this)
+#   https://<user>.github.io/wedding-rsvp/admin/           (admin UI)
+# Needs two repository *variables* (not secrets; both are public by design):
+#   SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY
+name: Deploy to GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check configuration
+        run: |
+          [ -n "$VITE_SUPABASE_URL" ] && [ -n "$VITE_SUPABASE_ANON_KEY" ] || {
+            echo "::error::Set repository variables SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY"; exit 1; }
+          # Refuse to publish anything but the public key.
+          case "$VITE_SUPABASE_ANON_KEY" in
+            sb_secret_*) echo "::error::SUPABASE_PUBLISHABLE_KEY is a SECRET key. Use the publishable key."; exit 1 ;;
+            eyJ*) role=$(echo "$VITE_SUPABASE_ANON_KEY" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | grep -o '"role":"[^"]*"' || true)
+                  [ "$role" = '"role":"anon"' ] || { echo "::error::Key is not the anon key ($role)"; exit 1; } ;;
+          esac
+      - run: npm ci
+      - run: npm run build:widget
+      - run: npm run build:admin
+      - name: Assemble site
+        run: |
+          mkdir -p _site/widget _site/admin
+          cp widget/dist/rsvp.js _site/widget/
+          cp -R admin/dist/. _site/admin/
+          cp site/index.html site/robots.txt _site/
+          scripts/check-build.sh _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

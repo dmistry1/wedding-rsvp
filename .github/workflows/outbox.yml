@@ -1,0 +1,40 @@
+# Sends queued emails (bulk campaigns + any confirmations not yet sent)
+# every 30 minutes by calling the process-outbox edge function.
+# Needs: repository variable SUPABASE_URL, secret OUTBOX_SECRET (same value
+# as the Supabase function secret). Skips quietly until both exist.
+# Note: GitHub may start scheduled runs several minutes late.
+name: Send queued emails
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: outbox
+  cancel-in-progress: false
+jobs:
+  send:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Run process-outbox
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          OUTBOX_SECRET: ${{ secrets.OUTBOX_SECRET }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$OUTBOX_SECRET" ]; then
+            echo "::notice::SUPABASE_URL or OUTBOX_SECRET not set yet; skipping."; exit 0
+          fi
+          code=$(curl -sS -o out.json -w '%{http_code}' --max-time 170 -X POST \
+            "$SUPABASE_URL/functions/v1/process-outbox" \
+            -H "x-outbox-secret: $OUTBOX_SECRET" -H 'Content-Type: application/json' -d '{}')
+          cat out.json; echo
+          if [ "$code" = 503 ]; then
+            echo "::warning::Email isn't configured yet (Resend key / From address). Queued emails are waiting."; exit 0
+          fi
+          [ "$code" = 200 ] || { echo "::error::process-outbox returned HTTP $code"; exit 1; }
+          if [ "$(jq -r .mode out.json)" != all ]; then
+            echo "::error::OUTBOX_SECRET doesn't match the Supabase function secret"; exit 1
+          fi
+          failed=$(jq -r '.failed // 0' out.json)
+          [ "$failed" = 0 ] || echo "::warning::$failed email(s) failed. See Admin → Email → Log."
