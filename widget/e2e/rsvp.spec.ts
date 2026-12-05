@@ -1,0 +1,275 @@
+import { expect, test, type Page } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { sql } from './db';
+
+// Playwright locators pierce open shadow roots, so these drive the widget
+// exactly as a guest would (by visible labels and roles).
+
+async function search(page: Page, name: string) {
+  await page.getByLabel('Enter your first and last name').fill(name);
+  await page.getByRole('button', { name: 'Find my invitation' }).click();
+}
+
+const events = (page: Page) => page.locator('.nd-event');
+const event = (page: Page, name: string) => events(page).filter({ has: page.getByRole('heading', { name, exact: true }) });
+async function choose(page: Page, eventName: string, guest: string, choice: 'Attending' | 'Not attending') {
+  await event(page, eventName).getByRole('radiogroup', { name: guest }).getByText(choice, { exact: true }).click();
+}
+
+test.beforeEach(async ({ page }) => {
+  page.on('pageerror', (e) => {
+    throw e;
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'RSVP' })).toBeVisible();
+});
+
+test('hostile page CSS does not leak into the widget', async ({ page }) => {
+  const heading = page.getByRole('heading', { name: 'RSVP' });
+  const style = await heading.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { font: s.fontFamily, transform: s.textTransform, color: s.color, spacing: s.letterSpacing, align: s.textAlign };
+  });
+  expect(style.font).not.toMatch(/comic/i);
+  expect(style.font).toMatch(/Cormorant|Georgia/); // theme var set from the page applies
+  expect(style.transform).toBe('none');
+  expect(style.color).not.toBe('rgb(0, 170, 0)');
+  expect(style.spacing).toBe('normal');
+
+  const btn = page.getByRole('button', { name: 'Find my invitation' });
+  const bs = await btn.evaluate((el) => getComputedStyle(el));
+  expect(bs.backgroundColor).toBe('rgb(107, 39, 55)'); // --nd-color-primary, not red
+  expect(bs.borderStyle).not.toBe('dashed');
+  // And the widget's own styles don't leak out to the page.
+  const footerFont = await page.locator('footer').evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(footerFont).toMatch(/comic/i);
+});
+
+test('rejects one-word names and shows contact link when nothing matches', async ({ page }) => {
+  await search(page, 'Patel');
+  await expect(page.getByText('Please enter your first and last name.')).toBeVisible();
+  await search(page, 'Nobody Atall');
+  await expect(page.getByText(/couldn’t find an invitation/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'rsvp@example.com' })).toHaveAttribute('href', 'mailto:rsvp@example.com');
+});
+
+test('two matches show an "Is this you?" picker', async ({ page }) => {
+  await search(page, 'Priya Shah');
+  await expect(page.getByText('Is this you?')).toBeVisible();
+  const cards = page.getByRole('button', { name: /This is me/ });
+  await expect(cards).toHaveCount(2);
+  await page.getByRole('button', { name: /Priya Shah \(Chicago\)/ }).click();
+  await expect(page.getByRole('heading', { name: 'Welcome, Priya Shah (Chicago)' })).toBeVisible();
+});
+
+test('full flow: pending party with an unnamed plus-one', async ({ page }) => {
+  await search(page, 'Rajesh Patel');
+  await expect(page.getByRole('heading', { name: 'Welcome, Rajesh Patel & Guest' })).toBeVisible();
+  // Only invited events are shown.
+  await expect(events(page)).toHaveCount(2);
+  await expect(event(page, 'Haldi')).toHaveCount(0);
+
+  // Submitting empty lists what's missing; clicking an item focuses it.
+  await page.getByRole('button', { name: 'Review RSVP' }).click();
+  await expect(page.getByText('4 things to fix:')).toBeVisible();
+  await expect(page.getByText(/Ceremony \(4 things\)|Please respond for Rajesh Patel — Ceremony/)).toBeVisible();
+
+  await choose(page, 'Ceremony', 'Rajesh Patel', 'Attending');
+  await choose(page, 'Reception', 'Rajesh Patel', 'Attending');
+  await choose(page, 'Ceremony', 'Guest of Rajesh', 'Attending');
+  await choose(page, 'Reception', 'Guest of Rajesh', 'Attending');
+
+  // Plus-one name fields appear once (first attended event) and rename the row everywhere.
+  await expect(page.getByText('Who are you bringing?')).toHaveCount(1);
+  await page.getByLabel('First name').fill('Kavya');
+  await page.getByLabel('Last name').fill('Iyer');
+  await expect(event(page, 'Reception').getByRole('radiogroup', { name: 'Kavya Iyer' })).toBeVisible();
+
+  // Reception meal question shows per attending guest (required).
+  const reception = event(page, 'Reception');
+  await expect(reception.getByRole('group', { name: /Meal preference/ })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Review RSVP' }).click();
+  await expect(page.getByText(/Please answer: Meal preference/).first()).toBeVisible();
+  await expect(page.getByText(/Please answer: Did you book in our room block/)).toBeVisible();
+
+  await reception.getByRole('group', { name: /Meal preference/ }).nth(0).getByText('Vegetarian', { exact: true }).click();
+  await reception.getByRole('group', { name: /Meal preference/ }).nth(1).getByText('Jain').click();
+  await page.getByRole('group', { name: /room block/ }).getByText('Yes').click();
+  await page.getByLabel('Arrival date').fill('2027-09-30');
+  await page.getByLabel('Dietary restrictions or allergies').first().fill('No mushrooms');
+  await page.getByLabel('Song request').fill('Kala Chashma');
+
+  await page.getByRole('button', { name: 'Review RSVP' }).click();
+  await expect(page.getByRole('heading', { name: 'Review your RSVP' })).toBeFocused();
+  await expect(page.getByText('Kala Chashma')).toBeVisible();
+  await expect(page.getByText('Kavya Iyer').first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Submit RSVP' }).click();
+  await expect(page.getByRole('heading', { name: 'Thank you!' })).toBeVisible();
+  await expect(page.getByText('A confirmation email is on its way to r***@example.com.')).toBeVisible();
+
+  // Calendar export contains exactly the attended events.
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Add my events to calendar' }).click(),
+  ]);
+  const ics = fs.readFileSync((await download.path())!, 'utf8');
+  expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+  expect(ics).toContain('SUMMARY:Ceremony · Nikhita & Deep');
+  expect(ics).toContain('DTSTART:20271002T170000Z'); // 10:00 AM in Los Cabos (UTC-7)
+
+  // Database reflects it.
+  const rows = await sql<{ n: string }>(`
+    select count(*) n from responses r join invitations i on i.id = r.invitation_id
+    join guests g on g.id = i.guest_id join parties p on p.id = g.party_id
+    where p.external_key = 'seed-patel-rk' and r.status = 'attending'`);
+  expect(rows[0].n).toBe('4');
+  const outbox = await sql(`select o.* from email_outbox o join parties p on p.id = o.party_id where p.external_key = 'seed-patel-rk'`);
+  expect(outbox).toHaveLength(1);
+
+  // Coming back later pre-fills everything.
+  await page.goto('/');
+  await search(page, 'Rajesh Patel');
+  await expect(page.getByText('We have your RSVP. Feel free to make changes below.')).toBeVisible();
+  await expect(page.getByLabel('First name')).toHaveValue('Kavya');
+  await expect(page.getByLabel('Song request')).toHaveValue('Kala Chashma');
+  await expect(
+    event(page, 'Ceremony').getByRole('radiogroup', { name: 'Rajesh Patel' }).getByRole('radio', { name: 'Attending', exact: true }),
+  ).toBeChecked();
+});
+
+test('declining everything skips attending-only questions', async ({ page }) => {
+  await search(page, 'Aditi Rao');
+  await choose(page, 'Ceremony', 'Aditi Rao', 'Not attending');
+  await choose(page, 'Reception', 'Aditi Rao', 'Not attending');
+  await expect(page.getByText('A few more details')).toBeVisible(); // message to the couple still shown
+  await expect(page.getByRole('group', { name: /room block/ })).toHaveCount(0);
+  await page.getByLabel('Message to the couple').fill('Sending love!');
+  await page.getByRole('button', { name: 'Review RSVP' }).click();
+  await page.getByRole('button', { name: 'Submit RSVP' }).click();
+  await expect(page.getByText('Your RSVP is saved. You’ll be missed!')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add my events to calendar' })).toHaveCount(0);
+});
+
+test('party with no email can add one', async ({ page }) => {
+  await search(page, 'Linh Nguyen');
+  await choose(page, 'Ceremony', 'Linh Nguyen', 'Attending');
+  await choose(page, 'Reception', 'Linh Nguyen', 'Not attending');
+  await page.getByRole('group', { name: /room block/ }).getByText('No').click();
+  const email = page.getByLabel('Email for your confirmation (optional)');
+  await email.fill('not-an-email');
+  await page.getByRole('button', { name: 'Review RSVP' }).click();
+  await expect(page.getByText('That email address doesn’t look right')).toBeVisible();
+  await email.fill('linh@example.org');
+  await page.getByRole('button', { name: 'Review RSVP' }).click();
+  await page.getByRole('button', { name: 'Submit RSVP' }).click();
+  await expect(page.getByText('A confirmation email is on its way to l***@example.org.')).toBeVisible();
+});
+
+test('deep link from email opens the party directly', async ({ page }) => {
+  const [{ id }] = await sql<{ id: string }>(`select id from parties where external_key = 'seed-mehta'`);
+  await page.goto(`/#rsvp=${id}`);
+  await expect(page.getByRole('heading', { name: 'Welcome, The Mehta Family' })).toBeVisible();
+  await expect(events(page)).toHaveCount(7);
+});
+
+test('read-only when RSVPs are closed', async ({ page }) => {
+  await sql(`update settings set rsvp_open = false`);
+  try {
+    await page.reload();
+    await expect(page.getByText('RSVPs are now closed. You can still look up your response.')).toBeVisible();
+    await search(page, 'Raj Patel');
+    await expect(page.getByRole('heading', { name: 'Hi, Raj & Anjali Patel' })).toBeVisible();
+    await expect(page.getByText('Attending').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review RSVP' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'rsvp@example.com' })).toBeVisible();
+  } finally {
+    await sql(`update settings set rsvp_open = true`);
+  }
+});
+
+test('deadline passing mid-edit is handled on submit', async ({ page }) => {
+  await search(page, 'Neha Joshi');
+  for (const ev of ['Ceremony', 'Reception']) {
+    await choose(page, ev, 'Neha Joshi', 'Not attending');
+    await choose(page, ev, 'Amit Joshi', 'Not attending');
+  }
+  await page.getByRole('button', { name: 'Review RSVP' }).click();
+  await sql(`update settings set rsvp_deadline = now() - interval '1 minute'`);
+  try {
+    await page.getByRole('button', { name: 'Submit RSVP' }).click();
+    await expect(page.getByRole('alert')).toHaveText('RSVPs are now closed.');
+    await expect(page.getByRole('button', { name: 'Submit RSVP' })).toHaveCount(0);
+  } finally {
+    await sql(`update settings set rsvp_deadline = '2027-07-16 06:59:00+00'`);
+  }
+});
+
+test('retries a dropped request, then shows a friendly error', async ({ page }) => {
+  let calls = 0;
+  await page.route('**/rest/v1/rpc/rsvp_search', (route) => (++calls === 1 ? route.abort() : route.continue()));
+  await search(page, 'Claire Dubois');
+  await expect(page.getByRole('heading', { name: 'Welcome, Claire Dubois' })).toBeVisible();
+  expect(calls).toBe(2);
+
+  await page.goto('/');
+  await page.route('**/rest/v1/rpc/rsvp_search', (route) => route.abort());
+  await search(page, 'Claire Dubois');
+  await expect(page.getByRole('alert')).toHaveText(/couldn’t reach the server/);
+  await expect(page.getByRole('button', { name: 'Find my invitation' })).toBeEnabled();
+});
+
+test('keyboard only: search, choose, review', async ({ page }) => {
+  await page.getByLabel('Enter your first and last name').focus();
+  await page.keyboard.type('Claire Dubois');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Welcome, Claire Dubois' })).toBeFocused();
+  // Tab to the first radio and pick with the keyboard.
+  const first = event(page, 'Ceremony').getByRole('radio', { name: 'Attending', exact: true });
+  await first.focus();
+  await page.keyboard.press('Space');
+  await expect(first).toBeChecked();
+  await page.keyboard.press('ArrowRight');
+  await expect(event(page, 'Ceremony').getByRole('radio', { name: 'Not attending' })).toBeChecked();
+});
+
+test('production bundle: loads twice safely, mounts late containers', async ({ page }) => {
+  const bundle = fs.readFileSync(path.resolve(import.meta.dirname, '../dist/rsvp.js'), 'utf8');
+  // Fake public hosts: "squarespace" page, "github pages" script, "supabase" API.
+  // (Chrome blocks public pages from calling localhost, so the API is proxied.)
+  const origin = 'http://api.test';
+  await page.route('http://api.test/**', async (r) => {
+    const res = await r.fetch({ url: r.request().url().replace('http://api.test', 'http://localhost:5179') });
+    await r.fulfill({ response: res });
+  });
+  await page.route('http://cdn.test/rsvp.js', (r) => r.fulfill({ body: bundle, contentType: 'text/javascript' }));
+  await page.route('http://site.test/', (r) =>
+    r.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><body><p id="x">page</p>
+        <script src="http://cdn.test/rsvp.js" defer></script>
+        <script src="http://cdn.test/rsvp.js" defer></script></body>`,
+    }),
+  );
+  const errors: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.goto('http://site.test/');
+  // No container yet: nothing happens, nothing throws.
+  expect(await page.evaluate(() => window.NDRSVP?.version)).toBe('1.0.0');
+  // Squarespace's editor inserting the block later.
+  await page.evaluate((o) => {
+    const d = document.createElement('div');
+    d.id = 'nd-rsvp';
+    d.dataset.supabaseUrl = o;
+    d.dataset.supabaseKey = 'dev';
+    d.dataset.primary = '#123456';
+    document.body.appendChild(d);
+  }, origin);
+  await expect(page.getByRole('heading', { name: 'RSVP' })).toHaveCount(1);
+  const color = await page.getByRole('button', { name: 'Find my invitation' }).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(color).toBe('rgb(18, 52, 86)'); // data-primary override
+  await page.evaluate(() => window.NDRSVP!.mountAll());
+  await expect(page.getByRole('heading', { name: 'RSVP' })).toHaveCount(1);
+  expect(errors.filter((e) => !/CORS|Failed to load/.test(e))).toEqual([]);
+});

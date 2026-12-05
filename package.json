@@ -1,0 +1,11 @@
+{
+  "name": "nd-wedding-rsvp",
+  "private": true,
+  "workspaces": ["widget"],
+  "scripts": {
+    "dev:widget": "npm run dev -w widget",
+    "build:widget": "npm run build -w widget",
+    "db:local": "scripts/dev-db.sh",
+    "test:db": "scripts/test-db-local.sh"
+  }
+}

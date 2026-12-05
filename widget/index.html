@@ -1,0 +1,71 @@
+<!doctype html>
+<!--
+  DEV PAGE: imitates a Squarespace 7.1 page with an RSVP Code Block.
+  The <style> below is deliberately hostile: if any of it shows up inside the
+  RSVP form, Shadow DOM isolation is broken. (The magenta/Comic Sans page
+  chrome around the form is expected.)
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RSVP — Nikhita &amp; Deep (dev)</title>
+    <style>
+      /* ---- hostile global CSS (Squarespace themes do milder versions) ---- */
+      * {
+        font-family: 'Comic Sans MS', 'Comic Sans', cursive !important;
+        color: #0a0 !important;
+        letter-spacing: 3px !important;
+        text-transform: uppercase !important;
+        line-height: 2.6 !important;
+        text-align: right !important;
+        font-size: 22px !important;
+      }
+      div { padding: 6px !important; border: 1px dotted magenta; }
+      button, input, textarea, select, label {
+        all: unset;
+        background: red !important;
+        border: 5px dashed blue !important;
+        border-radius: 0 !important;
+        transform: rotate(-2deg);
+      }
+      h2, h3, h4, p, ul, li, fieldset, legend { margin: 40px !important; }
+      a { color: orange !important; }
+      img { filter: grayscale(1) blur(2px) !important; }
+      [role='radiogroup'], [role='region'] { display: none !important; }
+      .nd-root, .nd-btn, .nd-card { background: yellow !important; display: none !important; }
+
+      /* ---- normal-ish page chrome ---- */
+      body { margin: 0; background: #faf6f1; }
+      header { padding: 20px 40px; border-bottom: 1px solid #ddd; }
+      .sqs-section { padding: 60px 20px; }
+
+      /* ---- this is what you'd put in the Code Block to theme the widget ---- */
+      #nd-rsvp {
+        --nd-color-primary: #6b2737;
+        --nd-font-heading: 'Cormorant Garamond', Georgia, serif;
+        scroll-margin-top: 90px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="header">Nikhita &amp; Deep · Home · Travel · RSVP</header>
+    <main id="page">
+      <article class="sections">
+        <section class="page-section sqs-section">
+          <div class="content-wrapper">
+            <div class="sqs-block code-block sqs-block-code">
+              <div class="sqs-block-content">
+                <!-- ↓ exactly what goes in the Squarespace Code Block ↓ -->
+                <div id="nd-rsvp"></div>
+                <script type="module" src="/src/main.ts"></script>
+                <!-- ↑ (in production the script is the built rsvp.js) ↑ -->
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+    </main>
+    <footer class="sqs-section">Footer text in Comic Sans is expected.</footer>
+  </body>
+</html>

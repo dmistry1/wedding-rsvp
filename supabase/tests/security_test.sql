@@ -1,0 +1,429 @@
+-- =============================================================================
+-- Security & RPC tests. Plain SQL (no pgTAP needed), self-contained fixtures,
+-- everything inside one transaction that is ROLLED BACK at the end, so it is
+-- safe to run against the hosted project, even with real data in it:
+--
+--   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/security_test.sql
+--
+-- Stops at the first failure with "FAIL: ...". Ends with "ALL TESTS PASSED".
+-- =============================================================================
+\set QUIET on
+\pset tuples_only on
+begin;
+
+-- -----------------------------------------------------------------------------
+-- Fixtures (as the migration owner)
+-- -----------------------------------------------------------------------------
+-- Make results independent of whatever data/settings exist.
+update public.settings set rsvp_open = true, rsvp_deadline = null, confirmation_email_enabled = true;
+update public.questions set is_active = false;
+insert into public.admins (email) values ('test-admin@example.test') on conflict do nothing;
+
+do $$
+declare
+  e1 uuid; e2 uuid; pa uuid; pb uuid; a1 uuid; a2 uuid; ap uuid; b1 uuid; i int; px uuid;
+begin
+  insert into public.events (slug, name, starts_at) values ('zz-test-e1', 'Test E1', now() + interval '300 days') returning id into e1;
+  insert into public.events (slug, name, starts_at) values ('zz-test-e2', 'Test E2', now() + interval '301 days') returning id into e2;
+
+  insert into public.parties (label, confirmation_email) values ('Test Party A', 'party-a@example.test') returning id into pa;
+  insert into public.parties (label) values ('Test Party B') returning id into pb;
+
+  insert into public.guests (party_id, first_name, last_name, email, phone, sort_order)
+    values (pa, 'Zyxwa', 'Qwertyson', 'a1-secret@example.test', '+1 555-9999', 0) returning id into a1;
+  insert into public.guests (party_id, first_name, last_name, sort_order)
+    values (pa, 'Zyxwb', 'Qwertyson', 1) returning id into a2;
+  insert into public.guests (party_id, is_plus_one, plus_one_of, sort_order)
+    values (pa, true, a1, 2) returning id into ap;
+  insert into public.guests (party_id, first_name, last_name, email, sort_order)
+    values (pb, 'Zyxwc', 'Asdfington', 'b1-secret@example.test', 0) returning id into b1;
+
+  insert into public.invitations (guest_id, event_id)
+    values (a1, e1), (a1, e2), (a2, e1), (a2, e2), (ap, e1), (b1, e1);
+
+  -- Five more parties sharing one name, to prove the 3-result cap.
+  for i in 1..5 loop
+    insert into public.parties (label) values ('Test Twin ' || i) returning id into px;
+    insert into public.guests (party_id, first_name, last_name) values (px, 'Zyxtwin', 'Qwertyson');
+  end loop;
+
+  insert into public.questions (label, type, options, required, scope, event_id)
+    values ('T meal', 'single_select', '["Veg", "Non-veg"]', true, 'guest_event', e2);
+  insert into public.questions (label, type, required, scope, show_if)
+    values ('T room block', 'yes_no', true, 'party', '{"attending": "any"}');
+  insert into public.questions (label, type, scope)
+    values ('T allergies', 'short_text', 'guest');
+
+  perform set_config('t.e1', e1::text, true);  perform set_config('t.e2', e2::text, true);
+  perform set_config('t.pa', pa::text, true);  perform set_config('t.pb', pb::text, true);
+  perform set_config('t.a1', a1::text, true);  perform set_config('t.a2', a2::text, true);
+  perform set_config('t.ap', ap::text, true);  perform set_config('t.b1', b1::text, true);
+  perform set_config('t.q_meal', (select id::text from public.questions where label = 'T meal'), true);
+  perform set_config('t.q_room', (select id::text from public.questions where label = 'T room block'), true);
+  perform set_config('t.q_allergy', (select id::text from public.questions where label = 'T allergies'), true);
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 1. Catalog checks
+-- -----------------------------------------------------------------------------
+do $$
+declare r record;
+begin
+  -- RLS on every table in public.
+  for r in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity loop
+    raise exception 'FAIL: RLS disabled on public.%', r.relname;
+  end loop;
+
+  -- anon has no table privileges whatsoever.
+  for r in select c.relname, p.priv from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p(priv)
+           where n.nspname = 'public' and c.relkind in ('r', 'v', 'm')
+             and has_table_privilege('anon', c.oid, p.priv) loop
+    raise exception 'FAIL: anon has % on public.%', r.priv, r.relname;
+  end loop;
+
+  -- No RLS policy names anon or PUBLIC.
+  for r in select tablename, policyname from pg_policies
+           where schemaname = 'public' and (roles && array['anon', 'public']::name[]) loop
+    raise exception 'FAIL: policy %.% applies to anon/public', r.tablename, r.policyname;
+  end loop;
+
+  -- anon may execute exactly the whitelisted RPCs and nothing else.
+  for r in select p.oid::regprocedure as fn, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname in ('public', 'private')
+             and has_function_privilege('anon', p.oid, 'EXECUTE')
+             and p.proname not in ('rsvp_public_settings', 'rsvp_search', 'rsvp_get_party', 'rsvp_submit', 'keepalive_ping') loop
+    raise exception 'FAIL: anon can execute %', r.fn;
+  end loop;
+
+  -- Every SECURITY DEFINER function pins search_path.
+  for r in select p.oid::regprocedure as fn from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname in ('public', 'private') and p.prosecdef
+             and not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%') loop
+    raise exception 'FAIL: SECURITY DEFINER % has no pinned search_path', r.fn;
+  end loop;
+
+  -- The private schema isn't usable by API roles.
+  if has_schema_privilege('anon', 'private', 'USAGE') or has_schema_privilege('authenticated', 'private', 'USAGE') then
+    raise exception 'FAIL: API roles can use schema private';
+  end if;
+  raise notice 'PASS 1: catalog (RLS everywhere, no anon grants/policies, RPC whitelist, pinned search_path)';
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 2. anon cannot read or write any table directly
+-- -----------------------------------------------------------------------------
+set local role anon;
+set local request.jwt.claims = '{"role": "anon"}';
+do $$
+declare t text; denied boolean;
+begin
+  for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           where n.nspname = 'public' and c.relkind = 'r' loop
+    denied := false;
+    begin
+      execute format('select 1 from public.%I limit 1', t);
+    exception when insufficient_privilege then denied := true;
+    end;
+    if not denied then raise exception 'FAIL: anon could SELECT from public.%', t; end if;
+  end loop;
+
+  denied := false;
+  begin
+    insert into public.parties (label) values ('hacker');
+  exception when insufficient_privilege then denied := true;
+  end;
+  if not denied then raise exception 'FAIL: anon could INSERT into parties'; end if;
+  raise notice 'PASS 2: anon cannot select/insert on any table';
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 3. rsvp_search: <= 3 results, no PII, sane input rules
+-- -----------------------------------------------------------------------------
+do $$
+declare n int; cols text;
+begin
+  select count(*) into n from public.rsvp_search('Zyxtwin Qwertyson');
+  if n <> 3 then raise exception 'FAIL: expected search capped at 3, got %', n; end if;
+
+  -- Result shape is fixed: no email/phone/other-guest columns.
+  select pg_get_function_result('public.rsvp_search(text)'::regprocedure) into cols;
+  if cols ~* 'email|phone|guest_id' then raise exception 'FAIL: rsvp_search exposes %', cols; end if;
+
+  if exists (select 1 from public.rsvp_search('Zyxwa Qwertyson') where last_initial <> 'Q' or length(last_initial) <> 1) then
+    raise exception 'FAIL: search must return last initial only';
+  end if;
+  -- Exact match hides near-misses (Zyxwb / Zyxtwin are not returned).
+  select count(*) into n from public.rsvp_search('Zyxwa Qwertyson');
+  if n <> 1 then raise exception 'FAIL: exact-match search returned % rows', n; end if;
+
+  -- Single word / too short / surname-only searches return nothing.
+  select count(*) into n from (
+    select * from public.rsvp_search('Qwertyson') union all
+    select * from public.rsvp_search('Z Q') union all
+    select * from public.rsvp_search('') union all
+    select * from public.rsvp_search(null) union all
+    select * from public.rsvp_search(repeat('x ', 150))) s;
+  if n <> 0 then raise exception 'FAIL: weak searches returned % rows', n; end if;
+  raise notice 'PASS 3: anon search returns <= 3 rows, no PII';
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 4. rsvp_get_party: no emails/phones/notes leak
+-- -----------------------------------------------------------------------------
+do $$
+declare j jsonb; s text;
+begin
+  j := public.rsvp_get_party(current_setting('t.pa')::uuid);
+  s := j::text;
+  if s like '%a1-secret@%' or s like '%party-a@%' or s like '%555-9999%' or s like '%"phone"%' or s like '%"notes"%' then
+    raise exception 'FAIL: rsvp_get_party leaks PII: %', s;
+  end if;
+  if s like '%Asdfington%' then raise exception 'FAIL: rsvp_get_party leaks another party'; end if;
+  if (j -> 'party' ->> 'has_email')::boolean is not true or j -> 'party' ->> 'email_hint' <> 'p***@example.test' then
+    raise exception 'FAIL: email hint wrong: %', j -> 'party';
+  end if;
+  if jsonb_array_length(j -> 'events') <> 2 or jsonb_array_length(j -> 'guests') <> 3 then
+    raise exception 'FAIL: unexpected party shape';
+  end if;
+  if public.rsvp_get_party('00000000-0000-0000-0000-000000000000') is not null then
+    raise exception 'FAIL: unknown party should return null';
+  end if;
+  raise notice 'PASS 4: rsvp_get_party returns no PII';
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 5. rsvp_submit validation (each call that should fail must fail with the
+--    right code; failed calls roll back to their own savepoint)
+-- -----------------------------------------------------------------------------
+create or replace function pg_temp.expect_error(p_party uuid, p_payload jsonb, p_code text, p_label text)
+returns void language plpgsql as $$
+declare got text := 'no error';
+begin
+  begin
+    perform public.rsvp_submit(p_party, p_payload);
+  exception when others then got := sqlerrm;
+  end;
+  if got <> p_code then
+    raise exception 'FAIL: % — expected %, got %', p_label, p_code, got;
+  end if;
+end;
+$$;
+
+do $$
+declare
+  pa uuid := current_setting('t.pa')::uuid;
+  pb uuid := current_setting('t.pb')::uuid;
+  a1 text := current_setting('t.a1'); a2 text := current_setting('t.a2');
+  ap text := current_setting('t.ap'); b1 text := current_setting('t.b1');
+  e1 text := current_setting('t.e1'); e2 text := current_setting('t.e2');
+  q_meal text := current_setting('t.q_meal'); q_room text := current_setting('t.q_room');
+  q_allergy text := current_setting('t.q_allergy');
+  -- A valid, complete submission for party A.
+  ok_responses jsonb;
+  ok_answers jsonb;
+  r jsonb;
+begin
+  ok_responses := jsonb_build_array(
+    jsonb_build_object('guest_id', a1, 'event_id', e1, 'status', 'attending'),
+    jsonb_build_object('guest_id', a1, 'event_id', e2, 'status', 'attending'),
+    jsonb_build_object('guest_id', a2, 'event_id', e1, 'status', 'attending'),
+    jsonb_build_object('guest_id', a2, 'event_id', e2, 'status', 'declined'),
+    jsonb_build_object('guest_id', ap, 'event_id', e1, 'status', 'declined'));
+  ok_answers := jsonb_build_array(
+    jsonb_build_object('question_id', q_meal, 'guest_id', a1, 'event_id', e2, 'value', 'Veg'),
+    jsonb_build_object('question_id', q_room, 'value', true),
+    jsonb_build_object('question_id', q_allergy, 'guest_id', a2, 'value', 'Peanuts'));
+
+  -- Cross-party: RSVP for party B's guest through party A's id.
+  perform pg_temp.expect_error(pa, jsonb_build_object('responses',
+    ok_responses || jsonb_build_array(jsonb_build_object('guest_id', b1, 'event_id', e1, 'status', 'attending'))),
+    'INVALID_PAYLOAD', 'cross-party response');
+  -- Cross-party: answer attached to party B's guest.
+  perform pg_temp.expect_error(pa, jsonb_build_object('responses', ok_responses, 'answers',
+    ok_answers || jsonb_build_array(jsonb_build_object('question_id', q_allergy, 'guest_id', b1, 'value', 'x'))),
+    'INVALID_PAYLOAD', 'cross-party answer');
+  -- Cross-party: renaming party B's guest.
+  perform pg_temp.expect_error(pa, jsonb_build_object('guests',
+    jsonb_build_array(jsonb_build_object('guest_id', b1, 'first_name', 'Pwned'))),
+    'INVALID_PAYLOAD', 'cross-party rename');
+  -- Renaming a non-plus-one guest in your own party.
+  perform pg_temp.expect_error(pa, jsonb_build_object('guests',
+    jsonb_build_array(jsonb_build_object('guest_id', a2, 'first_name', 'Renamed'))),
+    'INVALID_PAYLOAD', 'rename invited guest');
+  -- Event they're not invited to (plus-one isn't invited to e2).
+  perform pg_temp.expect_error(pa, jsonb_build_object('responses',
+    jsonb_build_array(jsonb_build_object('guest_id', ap, 'event_id', e2, 'status', 'attending'))),
+    'INVALID_PAYLOAD', 'uninvited event');
+  perform pg_temp.expect_error(pa, jsonb_build_object('responses',
+    jsonb_build_array(jsonb_build_object('guest_id', a1, 'event_id', e1, 'status', 'maybe'))),
+    'INVALID_PAYLOAD', 'bad status');
+  perform pg_temp.expect_error(pa, '"just a string"'::jsonb, 'INVALID_PAYLOAD', 'non-object payload');
+  perform pg_temp.expect_error(pa, jsonb_build_object('responses', 'nope'), 'INVALID_PAYLOAD', 'non-array responses');
+  perform pg_temp.expect_error(pa, jsonb_build_object('responses',
+    jsonb_build_array(jsonb_build_object('guest_id', 'not-a-uuid', 'event_id', e1, 'status', 'attending'))),
+    'INVALID_PAYLOAD', 'garbage uuid');
+  perform pg_temp.expect_error('00000000-0000-0000-0000-000000000000', '{}'::jsonb, 'PARTY_NOT_FOUND', 'unknown party');
+
+  -- Business rules.
+  perform pg_temp.expect_error(pa, jsonb_build_object('responses', ok_responses - 0, 'answers', ok_answers),
+    'INCOMPLETE', 'missing a response');
+  perform pg_temp.expect_error(pa, jsonb_build_object('responses', ok_responses),
+    'REQUIRED_MISSING', 'required questions');
+  perform pg_temp.expect_error(pa, jsonb_build_object('responses', ok_responses, 'answers',
+    jsonb_build_array(jsonb_build_object('question_id', q_meal, 'guest_id', a1, 'event_id', e2, 'value', 'Pizza'),
+                      jsonb_build_object('question_id', q_room, 'value', true))),
+    'INVALID_ANSWER', 'select value outside options');
+  perform pg_temp.expect_error(pa, jsonb_build_object('responses', ok_responses, 'answers',
+    ok_answers || jsonb_build_array(jsonb_build_object('question_id', q_allergy, 'guest_id', a1, 'value', repeat('x', 501)))),
+    'INVALID_ANSWER', 'text length cap');
+  perform pg_temp.expect_error(pa, jsonb_build_object('responses',
+    jsonb_set(ok_responses, '{4,status}', '"attending"'), 'answers', ok_answers),
+    'PLUS_ONE_NAME_REQUIRED', 'unnamed plus-one attending');
+
+  -- Happy path.
+  r := public.rsvp_submit(pa, jsonb_build_object('responses', ok_responses, 'answers', ok_answers));
+  if not (r ->> 'ok')::boolean or (r ->> 'is_update')::boolean or (r ->> 'attending')::int <> 2
+     or not (r ->> 'email_queued')::boolean then
+    raise exception 'FAIL: happy path returned %', r;
+  end if;
+  -- Edit: plus-one now named and attending; a1 declines e2 so the meal answer must be dropped.
+  r := public.rsvp_submit(pa, jsonb_build_object(
+    'guests', jsonb_build_array(jsonb_build_object('guest_id', ap, 'first_name', 'Plus', 'last_name', 'One')),
+    'responses', jsonb_set(jsonb_set(ok_responses, '{4,status}', '"attending"'), '{1,status}', '"declined"'),
+    'answers', jsonb_build_array(jsonb_build_object('question_id', q_room, 'value', false))));
+  if not (r ->> 'is_update')::boolean or (r ->> 'attending')::int <> 3 then
+    raise exception 'FAIL: update returned %', r;
+  end if;
+  raise notice 'PASS 5: rsvp_submit rejects cross-party, invalid and incomplete input; accepts valid input';
+end;
+$$;
+
+reset role;
+do $$
+declare pa uuid := current_setting('t.pa')::uuid;
+begin
+  if exists (select 1 from public.answers where question_id = current_setting('t.q_meal')::uuid and party_id = pa) then
+    raise exception 'FAIL: stale meal answer not removed after decline';
+  end if;
+  if (select count(*) from public.email_outbox where party_id = pa and kind = 'confirmation' and status = 'queued') <> 1 then
+    raise exception 'FAIL: expected exactly one queued confirmation for two submits';
+  end if;
+  if (select first_name from public.guests where id = current_setting('t.ap')::uuid) <> 'Plus' then
+    raise exception 'FAIL: plus-one name not saved';
+  end if;
+  if (select count(*) from public.activity_log where party_id = pa) <> 2 then
+    raise exception 'FAIL: expected 2 activity_log rows';
+  end if;
+  if (select first_name from public.guests where id = current_setting('t.b1')::uuid) <> 'Zyxwc' then
+    raise exception 'FAIL: other party was modified';
+  end if;
+  raise notice 'PASS 6: side effects (stale answers dropped, one email queued, log written, other party untouched)';
+
+  -- Closed / past-deadline RSVPs are rejected server-side.
+  update public.settings set rsvp_open = false;
+end;
+$$;
+
+set local role anon;
+set local request.jwt.claims = '{"role": "anon"}';
+do $$
+begin
+  perform pg_temp.expect_error(current_setting('t.pa')::uuid, '{}'::jsonb, 'RSVP_CLOSED', 'rsvp_open = false');
+end;
+$$;
+reset role;
+update public.settings set rsvp_open = true, rsvp_deadline = now() - interval '1 minute';
+set local role anon;
+set local request.jwt.claims = '{"role": "anon"}';
+do $$
+begin
+  perform pg_temp.expect_error(current_setting('t.pa')::uuid, '{}'::jsonb, 'RSVP_CLOSED', 'deadline passed');
+  raise notice 'PASS 7: closed toggle and deadline enforced';
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 8. Signed-in NON-admin sees and changes nothing
+-- -----------------------------------------------------------------------------
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"role": "authenticated", "email": "stranger@example.test"}';
+do $$
+declare t text; n int; blocked boolean := false;
+begin
+  if public.is_admin() then raise exception 'FAIL: stranger is admin'; end if;
+  for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           where n.nspname = 'public' and c.relkind = 'r' loop
+    execute format('select count(*) from public.%I', t) into n;
+    if n <> 0 then raise exception 'FAIL: non-admin sees % rows in public.%', n, t; end if;
+  end loop;
+  begin
+    insert into public.parties (label) values ('sneaky');
+  exception when insufficient_privilege then blocked := true;   -- RLS violation
+  end;
+  if not blocked then raise exception 'FAIL: non-admin could insert'; end if;
+  update public.settings set rsvp_open = false;
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'FAIL: non-admin could update settings'; end if;
+  begin
+    insert into public.admins (email) values ('stranger@example.test');
+    raise exception 'FAIL: non-admin could add themselves as admin';
+  exception when insufficient_privilege then null;
+  end;
+  raise notice 'PASS 8: authenticated non-admin sees nothing and cannot write';
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 9. Admin can read & write (incl. guests, whose generated column calls
+--    normalize_name), but cannot delete the last admin
+-- -----------------------------------------------------------------------------
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"role": "authenticated", "email": "Test-Admin@example.test"}';
+do $$
+declare n int; blocked boolean := false;
+begin
+  if not public.is_admin() then raise exception 'FAIL: admin not recognised (email case-insensitive)'; end if;
+  select count(*) into n from public.parties;
+  if n = 0 then raise exception 'FAIL: admin sees no parties'; end if;
+  insert into public.guests (party_id, first_name, last_name)
+    values (current_setting('t.pb')::uuid, 'Ádmin', 'Added');
+  if not exists (select 1 from public.guests where search_name = 'admin added') then
+    raise exception 'FAIL: admin insert / search_name';
+  end if;
+  begin
+    delete from public.admins;
+  exception when others then blocked := sqlerrm like '%last admin%';
+  end;
+  if not blocked then raise exception 'FAIL: could delete every admin'; end if;
+  raise notice 'PASS 9: admin has full access; last admin protected';
+end;
+$$;
+
+-- anon JWT claiming an admin email is still not admin (role must be authenticated).
+reset role;
+set local role anon;
+set local request.jwt.claims = '{"role": "anon", "email": "test-admin@example.test"}';
+do $$
+declare denied boolean := false;
+begin
+  begin
+    perform public.is_admin();
+  exception when insufficient_privilege then denied := true;
+  end;
+  if not denied then raise exception 'FAIL: anon can call is_admin()'; end if;
+  raise notice 'PASS 10: anon cannot use is_admin()';
+end;
+$$;
+
+reset role;
+\echo 'ALL TESTS PASSED'
+rollback;
