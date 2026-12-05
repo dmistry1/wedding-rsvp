@@ -101,7 +101,7 @@ export function Guests() {
         <div className="table-wrap card flush">
           <table className="table parties">
             <thead>
-              <tr><th aria-label="Expand" /><th>Party</th><th>Side</th><th className="num">Guests</th><th>Status</th><th className="num">Attending</th><th>Last activity</th></tr>
+              <tr><th aria-label="Expand" /><th>Party</th><th className="hide-sm">Side</th><th className="num hide-sm">Guests</th><th>Status</th><th className="num hide-sm">Attending</th><th className="hide-sm">Last activity</th></tr>
             </thead>
             <tbody>
               {rows.map(({ p, st, attending }) => (
@@ -129,13 +129,17 @@ function PartyRowView({ party: p, status, attending, open, onToggle, data, reloa
         <td><button className="btn-icon" onClick={onToggle} aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${p.label}`}>{open ? '▾' : '▸'}</button></td>
         <td>
           <button className="link strong" onClick={onToggle}>{p.label}</button>
+          <div className="show-sm muted small">
+            <span className="cap">{p.side}</span> · {p.guests.length} {p.guests.length === 1 ? 'guest' : 'guests'}
+            {attending > 0 && <> · {attending} attending</>}
+          </div>
           <div className="tags">{p.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
         </td>
-        <td className="cap">{p.side}</td>
-        <td className="num">{p.guests.length}</td>
+        <td className="cap hide-sm">{p.side}</td>
+        <td className="num hide-sm">{p.guests.length}</td>
         <td><Badge kind={status}>{STATUS_LABEL[status]}</Badge></td>
-        <td className="num">{attending}</td>
-        <td className="muted small">{p.last_activity ? relativeTime(p.last_activity) : '—'}</td>
+        <td className="num hide-sm">{attending}</td>
+        <td className="muted small hide-sm">{p.last_activity ? relativeTime(p.last_activity) : '—'}</td>
       </tr>
       {open && (
         <tr className="detail-row">

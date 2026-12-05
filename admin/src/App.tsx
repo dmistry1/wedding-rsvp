@@ -158,26 +158,83 @@ function Login({ unauthorized, onDevSignIn }: { unauthorized: string | null; onD
   );
 }
 
+// Simple line icons (Lucide-style paths, drawn at 24×24), decorative only:
+// every nav item also has a visible text label.
+const ICONS: Record<string, string> = {
+  dashboard: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z',
+  guests: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
+  events: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2',
+  email: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M22 6l-10 7L2 6',
+  questions: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  signout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
+};
+function Icon({ name }: { name: string }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[name]} /></svg>
+  );
+}
+
+// Phones: bottom tab bar with at most 5 items (four main pages + More).
+const TAB_BAR: Route[] = ['dashboard', 'guests', 'events', 'email'];
+const MORE: Route[] = ['questions', 'settings'];
+
 function Shell({ email, onSignOut }: { email: string; onSignOut: () => void }) {
   const route = useRoute();
+  const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
     document.title = `${ROUTES[route].label} · RSVP Admin`;
+    setMoreOpen(false);
   }, [route]);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMoreOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [moreOpen]);
   return (
     <div className="shell">
       <header className="topbar">
         <strong className="brand">RSVP Admin</strong>
-        <nav aria-label="Main">
+        <nav aria-label="Main" className="nav-desktop">
           {(Object.keys(ROUTES) as Route[]).map((r) => (
             <a key={r} href={`#/${r}`} aria-current={r === route ? 'page' : undefined}>{ROUTES[r].label}</a>
           ))}
         </nav>
         <div className="who">
-          <span className="muted small">{email}{DEV_LOCAL && ' (local)'}</span>
+          <span className="muted small who-email">{email}{DEV_LOCAL && ' (local)'}</span>
           <button className="btn btn-sm" onClick={onSignOut}>Sign out</button>
         </div>
       </header>
       <main className="page" key={route}>{ROUTES[route].el()}</main>
+
+      <nav aria-label="Main (mobile)" className="tabbar">
+        {TAB_BAR.map((r) => (
+          <a key={r} href={`#/${r}`} aria-current={r === route ? 'page' : undefined}>
+            <Icon name={r} /><span>{ROUTES[r].label}</span>
+          </a>
+        ))}
+        <button type="button" aria-expanded={moreOpen} aria-controls="more-sheet" onClick={() => setMoreOpen(!moreOpen)}
+          className={MORE.includes(route) ? 'active' : undefined}>
+          <Icon name="more" /><span>More</span>
+        </button>
+      </nav>
+      {moreOpen && (
+        <>
+          <div className="sheet-backdrop" onClick={() => setMoreOpen(false)} />
+          <div className="sheet" id="more-sheet" role="menu" aria-label="More">
+            {MORE.map((r) => (
+              <a key={r} role="menuitem" href={`#/${r}`} aria-current={r === route ? 'page' : undefined}>
+                <Icon name={r} />{ROUTES[r].label}
+              </a>
+            ))}
+            <button type="button" role="menuitem" onClick={onSignOut}><Icon name="signout" />Sign out</button>
+            <p className="muted small sheet-who">Signed in as {email}{DEV_LOCAL && ' (local)'}</p>
+          </div>
+        </>
+      )}
     </div>
   );
 }

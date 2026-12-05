@@ -194,11 +194,91 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--primary)
 .toast { background: #241f1d; color: #fff; padding: 10px 16px; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.2); max-width: 420px; }
 .toast-error { background: var(--danger); }
 
+/* ---- phones (≤700px) ----
+   Bottom tab bar (4 pages + More), 44px touch targets, 16px inputs (stops
+   iOS zoom-on-focus), tables trimmed to their key columns. */
+.tabbar, .sheet, .sheet-backdrop, .show-sm { display: none; }
+.icon { flex: none; }
+
 @media (max-width: 700px) {
-  .page { padding: 16px 12px; }
-  .topbar { padding: 8px 12px; gap: 8px; }
-  .topbar nav { order: 3; flex-basis: 100%; overflow-x: auto; flex-wrap: nowrap; }
+  .page { padding: 16px 12px calc(88px + env(safe-area-inset-bottom)); }
+  .topbar { padding: 8px 12px; gap: 8px; flex-wrap: nowrap; justify-content: space-between; }
+  .topbar .nav-desktop, .who-email, .who .btn { display: none; }
+  /* Whole party-name cell opens the party (bigger tap area than the text). */
+  .parties td:nth-child(2) { position: relative; }
+  .parties td:nth-child(2) .link.strong::after { content: ''; position: absolute; inset: 0; }
+  .hide-sm { display: none; }
+  .show-sm { display: block; }
+  h1 { font-size: 24px; }
+
+  .tabbar {
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  }
+  .tabbar a, .tabbar button {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-height: 56px; border: 0; background: none; font: inherit; font-size: 11px; font-weight: 500;
+    color: var(--muted); text-decoration: none; border-radius: 10px; cursor: pointer;
+  }
+  .tabbar a[aria-current='page'], .tabbar button.active, .tabbar button[aria-expanded='true'] { color: var(--primary); font-weight: 700; }
+  .tabbar a[aria-current='page'] .icon, .tabbar button.active .icon { background: var(--primary-soft); border-radius: 999px; padding: 2px 14px; box-sizing: content-box; }
+  .tabbar a:active, .tabbar button:active { background: var(--bg); }
+
+  .sheet-backdrop { display: block; position: fixed; inset: 0; z-index: 21; background: rgba(30, 20, 20, .35); }
+  .sheet {
+    display: block; position: fixed; left: 8px; right: 8px; z-index: 22;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    background: var(--surface); border-radius: 14px; padding: 6px; box-shadow: 0 12px 40px rgba(0,0,0,.25);
+  }
+  .sheet a, .sheet button {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 14px;
+    border: 0; background: none; font: inherit; font-size: 16px; color: var(--text); text-decoration: none; border-radius: 10px; cursor: pointer;
+  }
+  .sheet a[aria-current='page'] { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+  .sheet a:active, .sheet button:active { background: var(--bg); }
+  .sheet-who { margin: 4px 14px 8px; overflow-wrap: anywhere; }
+
+  /* touch targets + no iOS zoom */
+  input:not([type='checkbox']):not([type='radio']), select, textarea { font-size: 16px; min-height: 44px; }
+  .btn, .btn-sm { min-height: 44px; padding: 10px 14px; font-size: 15px; }
+  .btn-icon { min-width: 44px; min-height: 44px; }
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tabs button { white-space: nowrap; min-height: 44px; }
+  .filters > * { flex: 1 1 140px; }
+  .filters input[type='search'] { flex-basis: 100%; min-width: 0; }
+  .page-head > .row { width: 100%; }
+  .page-head > .row > .btn { flex: 1; }
+  .row-end { flex-wrap: wrap; }
+  .row-end > .btn { flex: 1; }
+  .check { min-height: 44px; }
+  input[type='checkbox'] { width: 20px; height: 20px; }
+
+  /* cards + tables */
+  .card { padding: 16px; }
+  .card-head { flex-wrap: wrap; }
+  .kpis { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kpi { padding: 12px 14px; }
   .kpi-value { font-size: 26px; }
+  .table th, .table td { padding: 10px 8px; }
+  .table .tags { margin-top: 4px; }
+  .parties th:first-child, .parties td:first-child { width: 44px; padding: 0 0 0 4px; }
+  /* Cap an open party's content to the screen (page 24 + card 2 + cell 20px),
+     so its wide inner tables scroll inside it instead of stretching the page. */
+  .detail-row > td > * { width: calc(100vw - 46px); max-width: calc(100vw - 46px); }
+  .detail-row > td { padding: 4px 10px 20px !important; }
+  .grid-2 { grid-template-columns: 1fr; }
+  .form-grid, .party-form { grid-template-columns: 1fr; }
+  .feed li { flex-direction: column; gap: 2px; }
+  .admin-list li { gap: 8px; }
+  .admin-list li span { overflow-wrap: anywhere; }
+
+  .modal, .modal-wide { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .modal-body { padding: 16px; }
+  .email-preview { height: 480px; }
+  .toasts { left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .toast { max-width: none; }
 }
 
 /* ---- email center ---- */

@@ -134,18 +134,18 @@ function EventHeadcount({ data }: { data: DashboardData }) {
       <div className="table-wrap">
         <table className="table">
           <thead>
-            <tr><th>Event</th><th>When</th><th className="num">Invited</th><th className="num">Attending</th><th className="num">Adults</th><th className="num">Kids</th><th className="num">Declined</th><th className="num">Pending</th></tr>
+            <tr><th>Event</th><th className="hide-sm">When</th><th className="num">Invited</th><th className="num">Attending</th><th className="num hide-sm">Adults</th><th className="num hide-sm">Kids</th><th className="num hide-sm">Declined</th><th className="num">Pending</th></tr>
           </thead>
           <tbody>
             {data.events.map((e) => (
               <tr key={e.id}>
                 <th scope="row">{e.name}</th>
-                <td className="muted">{fmtDateTime(e.starts_at, tz)}</td>
+                <td className="muted nowrap hide-sm">{fmtDateTime(e.starts_at, tz)}</td>
                 <td className="num">{e.invited}</td>
                 <td className="num strong">{e.attending}</td>
-                <td className="num">{e.attending_adults}</td>
-                <td className="num">{e.attending_kids}</td>
-                <td className="num">{e.declined}</td>
+                <td className="num hide-sm">{e.attending_adults}</td>
+                <td className="num hide-sm">{e.attending_kids}</td>
+                <td className="num hide-sm">{e.declined}</td>
                 <td className="num">{e.pending}</td>
               </tr>
             ))}
@@ -159,20 +159,22 @@ function EventHeadcount({ data }: { data: DashboardData }) {
 
 function BreakdownTable({ rows, keyLabel }: { rows: { key: string; invited: number; responded: number; not_responded: number; attending: number }[]; keyLabel: string }) {
   return (
+    <div className="table-wrap">
     <table className="table">
-      <thead><tr><th>{keyLabel}</th><th className="num">Invited</th><th className="num">Responded</th><th className="num">Waiting</th><th className="num">Attending</th></tr></thead>
+      <thead><tr><th>{keyLabel}</th><th className="num">Invited</th><th className="num">Responded</th><th className="num hide-sm">Waiting</th><th className="num">Attending</th></tr></thead>
       <tbody>
         {rows.map((r) => (
           <tr key={r.key}>
             <th scope="row" className="cap">{r.key}</th>
             <td className="num">{r.invited}</td>
             <td className="num">{r.responded} <span className="muted small">({pct(r.responded, r.invited)}%)</span></td>
-            <td className="num">{r.not_responded}</td>
+            <td className="num hide-sm">{r.not_responded}</td>
             <td className="num">{r.attending}</td>
           </tr>
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 

@@ -276,3 +276,29 @@ test('email: setup, confirmation preview, campaign with daily budget', async ({ 
   expect(await caught.text()).toContain('A note from Nikhita');
   await sql(`update settings set email_from = null, daily_email_limit = 100, daily_email_reserve = 20`);
 });
+
+test.describe('phone layout', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('every page fits the screen; bottom tabs and More sheet navigate', async ({ page }) => {
+    await signIn(page);
+    for (const r of ['dashboard', 'guests', 'events', 'questions', 'email', 'settings']) {
+      await page.goto(`/#/${r}`);
+      await page.locator('main h1').first().waitFor();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `${r} scrolls sideways`).toBeLessThanOrEqual(0);
+    }
+    const tabs = page.getByRole('navigation', { name: 'Main (mobile)' });
+    await tabs.getByRole('link', { name: 'Guests' }).tap();
+    await expect(page.getByRole('heading', { name: 'Guests', level: 1 })).toBeVisible();
+    await tabs.getByRole('button', { name: 'More' }).tap();
+    await page.getByRole('menuitem', { name: 'Settings' }).tap();
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    // Opening a party keeps the page within the screen.
+    await page.goto('/#/guests');
+    await page.getByRole('button', { name: 'Rajesh Patel & Guest', exact: true }).tap();
+    await expect(page.getByLabel('Party name')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  });
+});
