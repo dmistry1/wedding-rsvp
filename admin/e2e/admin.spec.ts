@@ -208,3 +208,71 @@ test('settings: close RSVPs and manage admins', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByText('partner@example.com', { exact: true })).toHaveCount(0);
 });
+
+test('email: setup, confirmation preview, campaign with daily budget', async ({ page }) => {
+  await sql(`delete from email_outbox; delete from email_campaigns; update settings set email_from = null, daily_email_limit = 100, daily_email_reserve = 20`);
+  await signIn(page);
+  await page.getByRole('link', { name: 'Email' }).click();
+  await expect(page.getByText('Email isn’t set up yet.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send queued now' })).toBeDisabled();
+
+  await page.getByRole('tab', { name: 'Setup' }).click();
+  await page.getByLabel('From address').fill('rsvp@example.com');
+  await page.getByLabel('Daily sending limit').fill('12');
+  await page.getByLabel('Kept free for confirmations').fill('4');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Email settings saved')).toBeVisible();
+  await expect(page.getByText('Email isn’t set up yet.')).toHaveCount(0);
+
+  // Confirmation preview uses the same renderer as the edge function.
+  await page.getByRole('tab', { name: 'Confirmation email' }).click();
+  const conf = page.frameLocator('iframe[title="Confirmation preview"]');
+  await expect(conf.getByText('Here’s what we have for you')).toBeVisible();
+  await page.getByLabel('Opening message (optional)').fill('Namaste {{first_names}}! **Thank you.**');
+  await expect(conf.getByText('Namaste')).toBeVisible();
+  await expect(conf.getByText(/^Dear /)).toHaveCount(0);
+  await expect(conf.locator('strong', { hasText: 'Thank you.' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Preview as' }).selectOption({ label: 'The Shah Family' });
+  await expect(conf.getByText('Meal preference: Vegetarian').first()).toBeVisible();
+  await page.screenshot({ path: SHOTS + 'email-confirmation.png', fullPage: true });
+
+  // Compose to parties who haven't started.
+  await page.getByRole('tab', { name: 'Compose' }).click();
+  await page.getByLabel('RSVP status').selectOption('pending');
+  const [{ n: pendingWithEmail }] = await sql<{ n: string }>(`
+    -- same recipient rule as private.party_recipient(): override, else first named guest's email
+    with r as (select distinct on (p.id) coalesce(nullif(p.confirmation_email, ''), g.email) addr
+               from parties p join guests g on g.party_id = p.id and not g.is_plus_one and g.email is not null
+               where not exists (select 1 from guests g2 join invitations i on i.guest_id = g2.id
+                                 join responses x on x.invitation_id = i.id where g2.party_id = p.id)
+               order by p.id, g.sort_order, g.created_at)
+    select count(distinct addr) n from r`);
+  await expect(page.getByRole('button', { name: `Queue ${pendingWithEmail} emails` })).toBeEnabled();
+  const pv = page.frameLocator('iframe[title="Email preview"]');
+  await expect(pv.getByText('We haven’t received your RSVP yet.')).toBeVisible();
+  await expect(pv.getByRole('link', { name: 'Open your RSVP' })).toHaveAttribute('href', /#rsvp=/);
+  await page.screenshot({ path: SHOTS + 'email-compose.png', fullPage: true });
+
+  await page.getByRole('button', { name: 'Send me a test' }).click();
+  await expect(page.getByText('Test queued to admin1@example.com')).toBeVisible();
+  await expect.poll(() => sql(`select status from email_outbox where to_email = 'admin1@example.com'`)).toEqual([{ status: 'sent' }]);
+
+  await page.getByLabel('Campaign name (only you see this)').fill('Reminder 1');
+  await page.getByRole('button', { name: /^Queue \d+ emails$/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('over about');
+  await page.getByRole('dialog').getByRole('button', { name: 'Queue emails' }).click();
+  await expect(page.getByText('Emails queued')).toBeVisible();
+
+  // Limit 12, 1 test already sent, 4 kept for confirmations → 7 bulk go out today.
+  await expect.poll(() => sql<{ n: string }>(`select count(*) n from email_outbox o join email_campaigns c on c.id = o.campaign_id
+                                               where c.name = 'Reminder 1' and o.status = 'sent'`)).toEqual([{ n: '7' }]);
+  await page.reload();
+  await page.getByRole('tab', { name: /Campaigns/ }).click();
+  await expect(page.getByRole('row', { name: /Reminder 1/ })).toContainText(`7 of ${pendingWithEmail}`);
+  await page.screenshot({ path: SHOTS + 'email-campaigns.png', fullPage: true });
+
+  // The local mail catcher got the real rendered HTML.
+  const caught = await page.request.get('/dev/mail');
+  expect(await caught.text()).toContain('A note from Nikhita');
+  await sql(`update settings set email_from = null, daily_email_limit = 100, daily_email_reserve = 20`);
+});

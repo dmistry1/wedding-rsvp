@@ -157,7 +157,13 @@
 
     // Store analytical data in S3 for running ETL jobs over Iceberg Catalog
     // This feature is only available on the hosted platform.
-    "analytics": {
+    // process-outbox does its own auth (shared secret / admin JWT / public
+  // confirmations-only mode), so the gateway JWT check is off.
+  "functions": {
+    "process-outbox": { "verify_jwt": false }
+  },
+
+  "analytics": {
       "enabled": false,
       "max_namespaces": 5,
       "max_tables": 10,

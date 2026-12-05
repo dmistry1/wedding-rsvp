@@ -11,6 +11,7 @@
     "db:local": "scripts/dev-db.sh",
     "test:db": "scripts/test-db-local.sh",
     "dev:admin": "npm run dev -w admin",
-    "build:admin": "npm run build -w admin"
+    "build:admin": "npm run build -w admin",
+    "test:email": "scripts/test-email-local.sh"
   }
 }

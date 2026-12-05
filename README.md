@@ -6,7 +6,7 @@ A custom RSVP system with three parts:
 - **Admin UI**: hosted on GitHub Pages (phase 3).
 - **Supabase**: Postgres, Auth and Edge Functions, behind both of them.
 
-> Status: **Phases 1–3 (database, guest widget, admin UI) complete.** Phase 4 adds email; phase 5 adds deploy workflows.
+> Status: **Phases 1–4 (database, guest widget, admin UI, email) complete.** Phase 5 adds the deploy, cron and backup workflows.
 
 ## Layout
 
@@ -242,3 +242,47 @@ How an import behaves:
 - An event with responses can't be deleted. Hide it instead.
 - The last admin can't be removed.
 - RSVPs you enter on a guest's behalf are logged as `admin_edit`, with your email.
+
+## Phase 4: email (Resend)
+
+How it works:
+- **Confirmations.** When a guest submits or updates their RSVP and their party has an email, `rsvp_submit` queues one confirmation for that party. Several quick edits produce one email, which is written when it's sent, so it always shows the latest answers. The widget then nudges the `process-outbox` function so the email goes out within seconds.
+- **Bulk emails** are composed in **Admin → Email**. Each message is personalised, and the whole campaign is queued in one step.
+- **`process-outbox`** sends the queue through Resend. A GitHub Actions cron (added in phase 5) runs it every 30 minutes, and you can also click **Send queued now**.
+- **Daily budget.** The free plan allows 100 emails a day. The sender counts what's already gone out today and keeps a reserve (20 by default) that bulk emails can't use, so late RSVPs still get their confirmations. Anything over the limit simply waits for tomorrow. If Resend replies "quota exceeded", the rest of the batch goes back in the queue.
+- **Retries.** Temporary errors are retried up to 3 times. Permanent ones, like a bad address, are marked failed; the Log tab shows why, and each failed campaign has a **Retry failed** button.
+
+Who can trigger sending (`supabase/functions/process-outbox/handler.ts`):
+
+| Caller | How it's recognised | Can send |
+|---|---|---|
+| GitHub Actions cron | `x-outbox-secret` header matches the `OUTBOX_SECRET` secret | everything queued |
+| Signed-in admin | their login token passes `is_admin()` | everything queued |
+| Anyone else (the widget) | nothing; at most once per 10 seconds | only confirmations already queued by `rsvp_submit` |
+
+The Resend key and the service role key exist only as Supabase function secrets. They're never in the repo or in either frontend build.
+
+### Set up (one time)
+
+1. **Resend.** Create a free account at resend.com, then go to *Domains → Add domain* and add the DNS records it shows. Use a subdomain such as `mail.yourdomain.com` if you like. Once the domain is verified, *API Keys → Create*, with "Sending access" only.
+2. **Function secrets.** Use a long random value for `OUTBOX_SECRET`; you'll put the same value in GitHub in phase 5.
+   ```sh
+   supabase secrets set RESEND_API_KEY=re_xxx OUTBOX_SECRET=$(openssl rand -hex 32)
+   ```
+3. **Deploy the function.** The gateway JWT check is off for this function in `supabase/config.jsonc`, because the function checks callers itself.
+   ```sh
+   supabase db push                        # applies migration 0005
+   supabase functions deploy process-outbox
+   ```
+4. **Admin → Email → Setup.** Set the **From address** on your verified domain, then save.
+5. Use **Compose → Send me a test** to check what arrives in your inbox.
+
+### Run and test locally
+
+`LOCAL_DB_URL=… npm run dev:admin` runs the real function code in the dev server. Instead of Resend there's a **mail catcher**: open the "Local mail catcher" button, or `/dev/mail`, to read what would have been sent. Nothing leaves your machine. Set a From address in Setup first; any value works locally.
+
+```sh
+brew install deno          # once
+npm run test:email         # the function against a throwaway DB + fake Resend (6 scenarios)
+npm run test:db            # now includes the outbox budget rules (test 13)
+```

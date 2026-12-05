@@ -511,6 +511,91 @@ begin
 end;
 $$;
 
+-- -----------------------------------------------------------------------------
+-- 13. Email outbox budget (Resend free tier: 100/day, reserve for confirmations)
+-- -----------------------------------------------------------------------------
+reset role;
+delete from public.email_outbox;
+update public.settings set daily_email_limit = 100, daily_email_reserve = 20;
+-- 70 already sent today, 1 sent yesterday (doesn't count)
+insert into public.email_outbox (kind, to_email, status, sent_at)
+select 'bulk', 'old' || g || '@example.test', 'sent', now() from generate_series(1, 70) g;
+insert into public.email_outbox (kind, to_email, status, sent_at)
+values ('bulk', 'yesterday@example.test', 'sent', now() - interval '2 days');
+insert into public.email_outbox (kind, to_email, created_at)
+select 'confirmation', 'c' || g || '@example.test', now() - interval '1 hour' + g * interval '1 second' from generate_series(1, 5) g;
+insert into public.email_outbox (kind, to_email, created_at)
+select 'bulk', 'b' || g || '@example.test', now() - interval '2 hours' from generate_series(1, 30) g;
+
+set local role authenticated;
+set local request.jwt.claims = '{"role": "authenticated", "email": "test-admin@example.test"}';
+do $$
+declare denied boolean := false;
+begin
+  -- Even admins can't claim/finish directly; only the edge function (service role).
+  begin perform public.claim_outbox('all', 10); exception when insufficient_privilege then denied := true; end;
+  if not denied then raise exception 'FAIL: authenticated can call claim_outbox'; end if;
+  if (public.admin_email_usage() ->> 'used_today')::int <> 70 then raise exception 'FAIL: usage %', public.admin_email_usage(); end if;
+end;
+$$;
+
+reset role;
+set local role service_role;
+do $$
+declare n_conf int; n_bulk int; ids uuid[];
+begin
+  -- budget = 100 - 70 = 30: all 5 confirmations, bulk only 30 - 5 - 20 reserve = 5
+  select count(*) filter (where kind = 'confirmation'), count(*) filter (where kind = 'bulk'), array_agg(id)
+    into n_conf, n_bulk, ids from public.claim_outbox('all', 100);
+  if n_conf <> 5 or n_bulk <> 5 then raise exception 'FAIL: first claim conf=% bulk=% (want 5/5)', n_conf, n_bulk; end if;
+
+  -- 'sending' rows count as used: now 80 used, budget 20, bulk gets 20-20 = 0
+  select count(*) into n_bulk from public.claim_outbox('all', 100);
+  if n_bulk <> 0 then raise exception 'FAIL: bulk ate into the confirmation reserve (%)', n_bulk; end if;
+
+  -- finish: 9 sent, 1 handed back (quota) — given-back rows don't count as an attempt
+  perform public.finish_outbox((select jsonb_agg(jsonb_build_object('id', x, 'status',
+            case when x = ids[1] then 'queued' else 'sent' end, 'resend_id', 'r-' || x)) from unnest(ids) x));
+  if (select count(*) from public.email_outbox where status = 'sent' and sent_at > now() - interval '1 minute') <> 79 then
+    raise exception 'FAIL: finish_outbox did not mark rows sent';
+  end if;
+  if (select attempts from public.email_outbox where id = ids[1]) <> 0 then raise exception 'FAIL: requeue counted as attempt'; end if;
+end;
+$$;
+
+reset role;
+insert into public.email_outbox (kind, to_email) select 'confirmation', 'late' || g || '@example.test' from generate_series(1, 30) g;
+set local role service_role;
+do $$
+declare n int;
+begin
+  -- 79 used, budget 21: confirmations may use ALL of it (ignoring the reserve); bulk is never touched in this mode
+  select count(*) into n from public.claim_outbox('confirmations', 100) where kind = 'confirmation';
+  if n <> 21 then raise exception 'FAIL: confirmations should use full budget, got %', n; end if;
+  if exists (select 1 from public.email_outbox where kind = 'bulk' and status = 'sending') then
+    raise exception 'FAIL: confirmations mode claimed bulk';
+  end if;
+  -- Budget exhausted: nothing more.
+  if exists (select 1 from public.claim_outbox('all', 100)) then raise exception 'FAIL: claimed past the daily limit'; end if;
+
+  -- Public trigger is rate limited.
+  if not coalesce(public.outbox_public_tick(), false) then raise exception 'FAIL: first public tick refused'; end if;
+  if coalesce(public.outbox_public_tick(), false) then raise exception 'FAIL: public tick not rate limited'; end if;
+end;
+$$;
+
+reset role;
+-- Crash recovery: rows stuck in 'sending' for >10 min go back to the queue.
+update public.email_outbox set claimed_at = now() - interval '11 minutes' where status = 'sending';
+set local role service_role;
+do $$
+begin
+  perform public.claim_outbox('confirmations', 0);
+  if exists (select 1 from public.email_outbox where status = 'sending') then raise exception 'FAIL: stale rows not requeued'; end if;
+  raise notice 'PASS 13: outbox budget (reserve, confirmations first, sending counts, daily cap, crash recovery, public rate limit)';
+end;
+$$;
+
 reset role;
 \echo 'ALL TESTS PASSED'
 rollback;

@@ -448,6 +448,7 @@ export class RsvpApp {
       status.replaceChildren();
       try {
         this.lastResult = await this.api!.submit(s.data.party.id, buildPayload(s));
+        if (this.lastResult.email_queued) this.api!.kickOutbox();
         // Reflect what's now saved (e.g. the email we just stored).
         s.data.responses = [...s.statuses].map(([k, st]) => {
           const [guest_id, event_id] = k.split('|');

@@ -6,12 +6,14 @@ import { Guests } from './pages/Guests';
 import { Events } from './pages/Events';
 import { Questions } from './pages/Questions';
 import { SettingsPage } from './pages/Settings';
+import { EmailPage } from './pages/Email';
 
 const ROUTES = {
   dashboard: { label: 'Dashboard', el: () => <Dashboard /> },
   guests: { label: 'Guests', el: () => <Guests /> },
   events: { label: 'Events', el: () => <Events /> },
   questions: { label: 'Questions', el: () => <Questions /> },
+  email: { label: 'Email', el: () => <EmailPage /> },
   settings: { label: 'Settings', el: () => <SettingsPage /> },
 } as const;
 type Route = keyof typeof ROUTES;

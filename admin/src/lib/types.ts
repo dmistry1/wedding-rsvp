@@ -39,7 +39,23 @@ export interface Settings {
   couple_names: string; rsvp_deadline: string | null; rsvp_open: boolean; timezone: string;
   contact_email: string | null; reply_to_email: string | null; rsvp_page_url: string | null;
   confirmation_email_enabled: boolean; confirmation_subject: string; confirmation_intro: string | null;
-  daily_email_reserve: number;
+  daily_email_reserve: number; email_from: string | null; daily_email_limit: number;
+}
+
+export interface EmailUsage {
+  used_today: number; daily_limit: number; reserve: number; queued_confirmation: number; queued_bulk: number;
+  failed: number; resets_at: string;
+}
+
+export interface Campaign {
+  id: string; name: string; subject: string; created_by: string | null; created_at: string; total: number;
+  queued: number; sending: number; sent: number; failed: number; audience_filter: Record<string, string>;
+}
+
+export interface OutboxRow {
+  id: string; campaign_id: string | null; kind: 'confirmation' | 'bulk'; to_email: string; to_name: string | null;
+  subject: string | null; status: 'queued' | 'sending' | 'sent' | 'failed'; attempts: number; last_error: string | null;
+  created_at: string; sent_at: string | null;
 }
 
 export interface Dashboard {

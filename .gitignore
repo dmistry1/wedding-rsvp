@@ -11,3 +11,4 @@ backups/
 test-results/
 playwright-report/
 .localdb-test-admin/
+.localdb-test-email/

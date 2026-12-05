@@ -69,6 +69,16 @@ export function createApi({ url, key }: ApiConfig) {
     getParty: (partyId: string) => rpc<PartyData | null>('rsvp_get_party', { party_id: partyId }),
     submit: (partyId: string, payload: unknown) =>
       rpc<SubmitResult>('rsvp_submit', { party_id: partyId, payload }),
+    /** Ask the email function to send queued confirmations now (best effort;
+     *  the 30-minute cron sends them anyway if this fails). */
+    kickOutbox: () => {
+      fetch(`${base}/functions/v1/process-outbox`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: key },
+        body: '{}',
+        keepalive: true,
+      }).catch(() => {});
+    },
   };
 }
 

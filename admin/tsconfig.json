@@ -14,5 +14,5 @@
     "isolatedModules": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "dev", "e2e", "vite.config.ts", "playwright.config.ts", "../widget/src"]
+  "include": ["src", "dev", "e2e", "vite.config.ts", "playwright.config.ts", "../widget/src", "../supabase/functions/_shared"]
 }

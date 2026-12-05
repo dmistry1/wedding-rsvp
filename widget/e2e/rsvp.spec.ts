@@ -163,8 +163,14 @@ test('party with no email can add one', async ({ page }) => {
   await expect(page.getByText('That email address doesn’t look right')).toBeVisible();
   await email.fill('linh@example.org');
   await page.getByRole('button', { name: 'Review RSVP' }).click();
+  // After a submit that queued an email, the widget nudges the email function
+  // (anon key only; it can just send already-queued confirmations).
+  const kick = page.waitForRequest((r) => r.url().endsWith('/functions/v1/process-outbox') && r.method() === 'POST');
+  await page.route('**/functions/v1/process-outbox', (r) => r.fulfill({ json: { ok: true } }));
   await page.getByRole('button', { name: 'Submit RSVP' }).click();
   await expect(page.getByText('A confirmation email is on its way to l***@example.org.')).toBeVisible();
+  const req = await kick;
+  expect(req.headers()['authorization']).toBeUndefined();
 });
 
 test('deep link from email opens the party directly', async ({ page }) => {
