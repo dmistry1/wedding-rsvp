@@ -112,8 +112,9 @@ function Admins({ admins, reload }: { admins: { email: string; created_at: strin
         <button className="btn">Add admin</button>
       </form>
       <p className="muted small">
-        New admins also need a login: in Supabase go to Authentication → Users → <em>Invite user</em> with the same email
-        (public sign-ups are disabled).
+        Everyone signs in with the one shared admin password. That shared account must stay on this list, or nobody can
+        sign in. To change the password: Supabase → Authentication → Users → the shared account → <em>Send password recovery</em>
+        (the email arrives in the Gmail inbox it's an alias of).
       </p>
     </section>
   );

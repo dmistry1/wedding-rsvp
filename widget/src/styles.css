@@ -17,6 +17,17 @@
   --nd-color-success: #2f6b3a;
   --nd-radius: 12px;
   --nd-max-width: 680px;
+  /* Finer controls; each defaults to the settings above. */
+  --nd-font-display: var(--nd-font-heading);           /* the big title only (script fonts welcome) */
+  --nd-display-size: clamp(28px, 6vw, 38px);
+  --nd-color-display: var(--nd-color-heading);
+  --nd-color-heading: var(--nd-color-text);             /* event names, section headings */
+  --nd-heading-weight: 400;
+  --nd-heading-size: 26px;                              /* event names */
+  --nd-radius-button: 999px;                            /* buttons + RSVP choices */
+  --nd-radius-field: calc(var(--nd-radius) * 0.6);      /* text inputs */
+  --nd-color-field: var(--nd-color-surface);            /* text input fill */
+  --nd-color-field-border: var(--nd-color-border);
 
   /* !important so aggressive page styles on the host (display:none-ish
      resets, flex rules) can't break the layout. */
@@ -75,11 +86,12 @@
   font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--nd-color-muted);
 }
 .nd-title {
-  font-family: var(--nd-font-heading); font-weight: 400; font-size: clamp(28px, 6vw, 38px);
-  line-height: 1.15; color: var(--nd-color-text);
+  font-family: var(--nd-font-display); font-weight: 400; font-size: var(--nd-display-size);
+  line-height: 1.15; color: var(--nd-color-display);
 }
 .nd-h3, .nd-day-title {
-  font-family: var(--nd-font-heading); font-weight: 400; font-size: 24px; line-height: 1.2;
+  font-family: var(--nd-font-heading); font-weight: var(--nd-heading-weight); font-size: 24px; line-height: 1.2;
+  color: var(--nd-color-heading);
 }
 .nd-day-title { text-align: center; margin: 8px 0 14px; color: var(--nd-color-primary); }
 .nd-day + .nd-day { margin-top: 32px; }
@@ -97,8 +109,8 @@
 .nd-match {
   all: unset; box-sizing: border-box; cursor: pointer; width: 100%;
   display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center;
-  padding: 14px 16px; border: 1px solid var(--nd-color-border); border-radius: var(--nd-radius);
-  background: var(--nd-color-surface); font: inherit; color: var(--nd-color-text);
+  padding: 14px 16px; border: 1px solid var(--nd-color-field-border); border-radius: var(--nd-radius-field);
+  background: var(--nd-color-field); font: inherit; color: var(--nd-color-text);
 }
 .nd-match:hover { border-color: var(--nd-color-primary); }
 .nd-match:focus-visible { outline: 2px solid var(--nd-color-primary); outline-offset: 2px; }
@@ -114,8 +126,8 @@
 .nd-req { color: var(--nd-color-error); }
 .nd-input {
   display: block; width: 100%; padding: 11px 13px; font: inherit; font-size: 16px; /* 16px stops iOS zoom */
-  color: var(--nd-color-text); background: var(--nd-color-surface);
-  border: 1px solid var(--nd-color-border); border-radius: calc(var(--nd-radius) * 0.6);
+  color: var(--nd-color-text); background: var(--nd-color-field);
+  border: 1px solid var(--nd-color-field-border); border-radius: var(--nd-radius-field);
   appearance: none; -webkit-appearance: none; margin: 0; box-shadow: none; height: auto; min-height: 44px;
 }
 textarea.nd-input { resize: vertical; min-height: 96px; }
@@ -130,8 +142,8 @@ textarea.nd-input { resize: vertical; min-height: 96px; }
 .nd-pill { position: relative; cursor: pointer; display: inline-block; }
 .nd-pill > span {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 112px;
-  padding: 9px 16px; border: 1px solid var(--nd-color-border); border-radius: 999px;
-  background: var(--nd-color-surface); color: var(--nd-color-text); font-size: 15px; line-height: 1.2;
+  padding: 9px 16px; border: 1px solid var(--nd-color-field-border); border-radius: var(--nd-radius-button);
+  background: var(--nd-color-field); color: var(--nd-color-text); font-size: 15px; line-height: 1.2;
   transition: background-color .15s, border-color .15s, color .15s; user-select: none;
 }
 .nd-pill:hover > span { border-color: var(--nd-color-primary); }
@@ -142,7 +154,7 @@ textarea.nd-input { resize: vertical; min-height: 96px; }
 /* ---- buttons ----------------------------------------------------------------- */
 .nd-btn {
   all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
-  min-height: 46px; padding: 12px 22px; border-radius: 999px; font-family: var(--nd-font-body);
+  min-height: 46px; padding: 12px 22px; border-radius: var(--nd-radius-button); font-family: var(--nd-font-body);
   font-size: 15px; font-weight: 600; letter-spacing: 0.02em; text-align: center;
   border: 1px solid var(--nd-color-border); background: var(--nd-color-surface); color: var(--nd-color-text);
 }
@@ -163,7 +175,7 @@ textarea.nd-input { resize: vertical; min-height: 96px; }
 .nd-event + .nd-event { margin-top: 16px; }
 .nd-event-img { display: block; width: 100%; height: 180px; object-fit: cover; }
 .nd-event-head { padding: 22px 24px 8px; }
-.nd-event-name { font-family: var(--nd-font-heading); font-weight: 400; font-size: 26px; line-height: 1.2; margin: 0 0 4px; }
+.nd-event-name { font-family: var(--nd-font-heading); font-weight: var(--nd-heading-weight); font-size: var(--nd-heading-size); line-height: 1.2; margin: 0 0 4px; color: var(--nd-color-heading); }
 .nd-event-meta { font-size: 15px; color: var(--nd-color-muted); }
 .nd-meta-label { font-weight: 600; }
 .nd-event-desc { margin-top: 8px; font-size: 15px; }
@@ -196,7 +208,7 @@ textarea.nd-input { resize: vertical; min-height: 96px; }
 /* ---- summary ------------------------------------------------------------ */
 .nd-summary { text-align: left; margin-top: 18px; }
 .nd-summary-event { padding: 14px 0; border-top: 1px solid var(--nd-color-border); }
-.nd-summary-title { font-family: var(--nd-font-heading); font-weight: 400; font-size: 20px; margin-bottom: 6px; }
+.nd-summary-title { font-family: var(--nd-font-heading); font-weight: var(--nd-heading-weight); font-size: 20px; margin-bottom: 6px; color: var(--nd-color-heading); }
 .nd-summary-title .nd-muted { font-family: var(--nd-font-body); font-size: 14px; }
 .nd-summary-guests > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 3px 0; }
 .nd-summary-guests > li > ul { flex-basis: 100%; }

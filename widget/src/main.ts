@@ -28,6 +28,16 @@ const THEME_ATTRS: Record<string, string> = {
   border: '--nd-color-border',
   radius: '--nd-radius',
   maxWidth: '--nd-max-width',
+  fontDisplay: '--nd-font-display',
+  displaySize: '--nd-display-size',
+  display: '--nd-color-display',
+  heading: '--nd-color-heading',
+  headingWeight: '--nd-heading-weight',
+  headingSize: '--nd-heading-size',
+  radiusButton: '--nd-radius-button',
+  radiusField: '--nd-radius-field',
+  field: '--nd-color-field',
+  fieldBorder: '--nd-color-field-border',
 };
 
 function mount(host: HTMLElement) {

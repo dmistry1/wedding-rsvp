@@ -10,7 +10,7 @@ export default defineConfig({
   globalSetup: './e2e/global-setup.ts',
   use: { baseURL: 'http://localhost:5179', trace: 'retain-on-failure' },
   webServer: {
-    command: 'npx vite --port 5179 --strictPort',
+    command: 'npx vite --port 5179 --strictPort --bypass-lock',
     url: 'http://localhost:5179',
     env: { LOCAL_DB_URL: TEST_DB_URL, LOCAL_API_LATENCY: '50' },
     reuseExistingServer: false,

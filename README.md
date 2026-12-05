@@ -73,16 +73,17 @@ echo 'export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"' >> ~/.zshrc && so
    ```
    Then open Dashboard → **Advisors → Security Advisor** and **Performance Advisor**. Both should be clean.
 6. **Auth settings** (Dashboard → Authentication):
-   - *Sign In / Providers* → turn **off** "Allow new users to sign up". Admins are added by invitation (step 7).
-   - *URL Configuration* → Site URL **and** Redirect URLs: `https://dmistry1.github.io/wedding-rsvp/admin/`
-     (add `http://localhost:5173/` too if you'll run the admin locally against the hosted project).
-   - *Emails → Magic Link* template: optional, but you can brand it.
-7. **Admins:** the seed adds `admin1@example.com` / `admin2@example.com` as placeholders. In the SQL editor:
-   ```sql
-   insert into public.admins (email) values ('you@example.com'), ('partner@example.com');
-   delete from public.admins where email like 'admin_@example.com';
-   ```
-   Because sign-ups are off, also create each of you as a user: Authentication → Users → **Invite user**.
+   - *Sign In / Providers* → turn **off** "Allow new users to sign up". Leave the Email provider on (it handles passwords).
+   - *URL Configuration* → Site URL: `https://dmistry1.github.io/wedding-rsvp/admin/` (used in password-recovery emails).
+7. **Shared admin login.** The admin page asks only for a password. Behind it is one shared account:
+   - Create it under Authentication → Users → **Add user → Create new user**, with the email, the password, and "Auto Confirm User" ticked. Use a Gmail "+" alias you own, e.g. `you+rsvp-admin@gmail.com`, so recovery emails reach you.
+   - Add that email to the admins list (SQL editor):
+     ```sql
+     insert into public.admins (email) values ('you+rsvp-admin@gmail.com');
+     delete from public.admins where email like 'admin_@example.com';
+     ```
+   - Set the GitHub repository variable `ADMIN_LOGIN_EMAIL` to the same email. It's the account's username, not a secret, and it ends up in the admin page.
+   - To change the password: Authentication → Users → the account → **Send password recovery**.
 
 ### Run the tests locally (no Docker)
 
@@ -153,16 +154,36 @@ On the RSVP page: **Edit → add block → Code**. Set it to *HTML*, untick "Dis
 ```html
 <div id="nd-rsvp"></div>
 <script src="https://dmistry1.github.io/wedding-rsvp/widget/rsvp.js" defer></script>
+<link href="https://fonts.googleapis.com/css2?family=Pinyon+Script&display=swap" rel="stylesheet">
 <style>
-  /* Optional: match your site. Use any fonts your Squarespace site already loads. */
+  /* Matches the Squarespace site: Almarai text, Pinyon Script titles,
+     cream/taupe palette, deep-green accent. */
   #nd-rsvp {
-    --nd-color-primary: #6b2737;
-    --nd-font-heading: "Cormorant Garamond", Georgia, serif;
-    --nd-font-body: inherit;
-    scroll-margin-top: 100px;      /* keeps the form clear of a sticky header */
+    --nd-font-body: "Almarai", Arial, sans-serif;
+    --nd-font-heading: "Almarai", Arial, sans-serif;
+    --nd-font-display: "Pinyon Script", cursive;
+    --nd-display-size: clamp(36px, 8vw, 56px);
+    --nd-color-display: #30231e;
+    --nd-heading-weight: 700;
+    --nd-heading-size: 22px;
+    --nd-color-heading: #284d47;
+    --nd-color-primary: #284d47;
+    --nd-color-on-primary: #ffffff;
+    --nd-color-text: #36302a;
+    --nd-color-muted: #5f574e;
+    --nd-color-surface: #ece4da;
+    --nd-color-border: #d8cbbb;
+    --nd-color-field: #f6f3ec;
+    --nd-color-field-border: #8c7864;
+    --nd-radius: 18px;
+    --nd-radius-button: 18px;
+    --nd-radius-field: 10px;
+    scroll-margin-top: 110px;      /* keeps the form clear of the sticky header */
   }
 </style>
 ```
+
+Preview this theme locally at `http://localhost:5173/theme-preview.html` (run `npm run dev:widget`).
 
 Theme variables:
 
@@ -180,8 +201,18 @@ Theme variables:
 | `--nd-color-error` | `#b3261e` |
 | `--nd-radius` | `12px` |
 | `--nd-max-width` | `680px` |
+| `--nd-font-display` | the heading font (used only for the big title) |
+| `--nd-display-size` | `clamp(28px, 6vw, 38px)` |
+| `--nd-color-display` | the heading colour (big title) |
+| `--nd-color-heading` | the text colour (event names, section headings) |
+| `--nd-heading-weight` | `400` |
+| `--nd-heading-size` | `26px` (event names) |
+| `--nd-radius-button` | `999px` (buttons and RSVP choices) |
+| `--nd-radius-field` | 60% of `--nd-radius` (text inputs) |
+| `--nd-color-field` | the surface colour (input fill) |
+| `--nd-color-field-border` | the border colour (inputs and RSVP choices) |
 
-Attributes on the div override these: `data-primary`, `data-on-primary`, `data-bg`, `data-surface`, `data-text`, `data-muted`, `data-border`, `data-radius`, `data-max-width`, `data-font-heading`, `data-font-body`.
+Attributes on the div override these: `data-primary`, `data-on-primary`, `data-bg`, `data-surface`, `data-text`, `data-muted`, `data-border`, `data-radius`, `data-max-width`, `data-font-heading`, `data-font-body`, `data-font-display`, `data-display-size`, `data-display`, `data-heading`, `data-heading-weight`, `data-heading-size`, `data-radius-button`, `data-radius-field`, `data-field`, `data-field-border`.
 For example, `<div id="nd-rsvp" data-primary="#1f4e5f"></div>`.
 
 Set **Settings → `rsvp_page_url`** to this page's URL so email links come back to it.
@@ -210,7 +241,7 @@ Locally, the dev server runs PostgREST (the same API server Supabase uses) again
 All reads and writes still go through the real RLS policies.
 Realtime isn't available locally, so the dashboard polls every 30 seconds instead.
 
-Against your hosted project (real magic-link login): copy `admin/.env.example` to `admin/.env.local`, fill it in, then run `npm run dev:admin`.
+Against your hosted project (real password login): copy `admin/.env.example` to `admin/.env.local`, fill it in, then run `npm run dev:admin`.
 
 ### Tests
 
@@ -331,7 +362,7 @@ Each scheduled workflow skips quietly until its settings exist. GitHub may start
    pg_restore --no-owner -d "$NEW_DB_URL" rsvp.dump
    ```
    `schema "public" already exists` is expected and harmless.
-4. Re-invite the admins in the new project (logins aren't part of the backup), and redeploy the `process-outbox` function and its secrets.
+4. Re-create the shared admin login in the new project (logins aren't part of the backup), and redeploy the `process-outbox` function and its secrets.
 
 To pull a single table back out instead, for example after a bad import, restore into a scratch project and copy the rows you need.
 
@@ -341,7 +372,7 @@ To pull a single table back out instead, for example after a bad import, restore
 - [ ] Authentication → Sign In / Providers: "Allow new users to sign up" is **off**.
 - [ ] Authentication → URL Configuration: Site URL and Redirect URLs set to `https://dmistry1.github.io/wedding-rsvp/admin/`.
 - [ ] Authentication → SMTP: custom SMTP through Resend. The built-in sender allows only about 2 emails an hour.
-- [ ] Each admin invited under Authentication → Users **and** listed in Admin → Settings.
+- [ ] The shared admin account exists under Authentication → Users, is listed in Admin → Settings, and matches the `ADMIN_LOGIN_EMAIL` variable.
 - [ ] Database → Advisors → Security shows no errors.
 - [ ] `supabase secrets set RESEND_API_KEY=… OUTBOX_SECRET=…`, then `supabase functions deploy process-outbox --use-api`.
 

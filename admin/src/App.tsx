@@ -93,54 +93,66 @@ export function App() {
   }} />;
 }
 
+// Production sign-in: one shared admin account with a password. Supabase
+// checks the password server-side (and rate-limits guesses); the database
+// still only lets accounts listed in `admins` see anything. The login email
+// is not a secret: it's the shared account's username (VITE_ADMIN_LOGIN_EMAIL).
+const ADMIN_LOGIN_EMAIL = import.meta.env.VITE_ADMIN_LOGIN_EMAIL as string | undefined;
+
 function Login({ unauthorized, onDevSignIn }: { unauthorized: string | null; onDevSignIn: (email: string) => void }) {
   const [email, setEmail] = useState('');
-  const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    const addr = email.trim().toLowerCase();
     if (DEV_LOCAL) {
+      const addr = email.trim().toLowerCase();
       await devSignIn(addr);
       onDevSignIn(addr);
       return;
     }
-    setState('sending');
-    const { error } = await supabase.auth.signInWithOtp({
-      email: addr,
-      // Never create accounts from this form (sign-ups are also disabled in Supabase).
-      options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname },
-    });
+    if (!ADMIN_LOGIN_EMAIL) return setError('This admin build is missing VITE_ADMIN_LOGIN_EMAIL.');
+    setBusy(true);
+    const { error } = await supabase.auth.signInWithPassword({ email: ADMIN_LOGIN_EMAIL, password });
+    setBusy(false);
     if (error) {
-      setState('idle');
-      setError(/signups|not found|not allowed/i.test(error.message) ? 'That email isn’t set up as an admin, or hasn’t accepted its invitation yet. Open the invite email from Supabase and click “Accept the invite” first.' : errorMessage(error));
-      return;
+      setPassword('');
+      setError(/invalid/i.test(error.message) ? 'That password isn’t right.'
+        : /rate|too many/i.test(error.message) ? 'Too many attempts. Wait a few minutes and try again.'
+        : errorMessage(error));
     }
-    setState('sent');
+    // On success, onAuthStateChange in App takes over.
   };
 
   return (
     <main className="center-screen">
       <form className="card login" onSubmit={submit}>
         <h1>RSVP Admin</h1>
-        {unauthorized && <p className="error" role="alert">{unauthorized} isn’t authorized. Ask the other admin to add you in Settings.</p>}
-        {state === 'sent' ? (
-          <p role="status">Check <strong>{email}</strong> for a sign-in link. You can close this tab.</p>
+        {unauthorized && <p className="error" role="alert">{unauthorized} isn’t authorized.</p>}
+        {DEV_LOCAL ? (
+          <label className="field">
+            <span>Email</span>
+            <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+          </label>
         ) : (
           <>
+            {/* Hidden username so password managers save the right account. */}
+            <input type="email" name="username" autoComplete="username" value={ADMIN_LOGIN_EMAIL ?? ''} readOnly hidden />
             <label className="field">
-              <span>Email</span>
-              <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+              <span>Password</span>
+              <input type="password" required autoComplete="current-password" value={password}
+                onChange={(e) => setPassword(e.target.value)} autoFocus />
             </label>
-            {error && <p className="error" role="alert">{error}</p>}
-            <button className="btn btn-primary" disabled={state === 'sending'}>
-              {DEV_LOCAL ? 'Sign in (local dev)' : state === 'sending' ? 'Sending…' : 'Email me a sign-in link'}
-            </button>
-            {DEV_LOCAL && <p className="muted small">Local dev: no email is sent. Seeded admins are admin1@example.com / admin2@example.com.</p>}
           </>
         )}
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="btn btn-primary" disabled={busy}>
+          {DEV_LOCAL ? 'Sign in (local dev)' : busy ? 'Signing in…' : 'Sign in'}
+        </button>
+        {DEV_LOCAL && <p className="muted small">Local dev: no password. Seeded admins are admin1@example.com / admin2@example.com.</p>}
       </form>
     </main>
   );

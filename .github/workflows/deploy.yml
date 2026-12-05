@@ -20,6 +20,7 @@ jobs:
     env:
       VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+      VITE_ADMIN_LOGIN_EMAIL: ${{ vars.ADMIN_LOGIN_EMAIL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,8 +29,8 @@ jobs:
           cache: npm
       - name: Check configuration
         run: |
-          [ -n "$VITE_SUPABASE_URL" ] && [ -n "$VITE_SUPABASE_ANON_KEY" ] || {
-            echo "::error::Set repository variables SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY"; exit 1; }
+          [ -n "$VITE_SUPABASE_URL" ] && [ -n "$VITE_SUPABASE_ANON_KEY" ] && [ -n "$VITE_ADMIN_LOGIN_EMAIL" ] || {
+            echo "::error::Set repository variables SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and ADMIN_LOGIN_EMAIL"; exit 1; }
           # Refuse to publish anything but the public key.
           case "$VITE_SUPABASE_ANON_KEY" in
             sb_secret_*) echo "::error::SUPABASE_PUBLISHABLE_KEY is a SECRET key. Use the publishable key."; exit 1 ;;

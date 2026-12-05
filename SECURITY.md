@@ -53,7 +53,8 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/security_test.sql
 
 | Requirement | Where |
 |---|---|
-| Magic link only; sign-ups disabled | Supabase Auth settings (dashboard) + `enable_signup: false` in `config.jsonc`; the admin calls `signInWithOtp({ shouldCreateUser: false })` |
+| One shared admin account with a password, checked by Supabase Auth on the server (with rate limiting on failed attempts); sign-ups disabled | Supabase Auth settings + `enable_signup: false` in `config.jsonc`; the admin calls `signInWithPassword` with `VITE_ADMIN_LOGIN_EMAIL` (the account's username, not a secret) |
+| **Known trade-off** (the owners' choice) | The shared password is short and guessable by anyone who knows the wedding details. It's the only thing protecting guests' contact details, so change it to something longer if the admin URL is ever shared beyond the couple. |
 | Signed-in non-admins are signed straight out | `App.tsx` checks `is_admin()`; the database enforces it regardless (Test 8) |
 
 ## Periodic checks
