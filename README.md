@@ -6,7 +6,7 @@ A custom RSVP system with three parts:
 - **Admin UI**: hosted on GitHub Pages (phase 3).
 - **Supabase**: Postgres, Auth and Edge Functions, behind both of them.
 
-> Status: **Phases 1–4 (database, guest widget, admin UI, email) complete.** Phase 5 adds the deploy, cron and backup workflows.
+> Status: **All five phases built.** Before going live, work through the [go-live checklist](#go-live-checklist). The security checklist is in [SECURITY.md](SECURITY.md).
 
 ## Layout
 
@@ -26,9 +26,16 @@ widget/                    guest RSVP widget → dist/rsvp.js (one file, ~11 KB 
   index.html               dev page imitating Squarespace, with hostile CSS
   dev/local-api.ts         dev-only stand-in for Supabase's RPC endpoint
   e2e/                     Playwright tests
+supabase/functions/
+  process-outbox/          edge function that sends queued email through Resend
+  _shared/email.ts         email templates (shared with the admin previews)
 scripts/
   dev-db.sh                persistent local Postgres with migrations + dummy seed
   test-db-local.sh         run migrations + seed + tests on a throwaway local Postgres
+  test-email-local.sh      test the email function against a fake Resend
+  check-build.sh           fail if any build contains secrets or dev-only code
+site/                      root page + robots.txt for GitHub Pages
+.github/workflows/         ci, deploy, outbox (email cron), keepalive, backup
 ```
 
 ## Phase 1: apply the database to your Supabase project
@@ -145,7 +152,7 @@ On the RSVP page: **Edit → add block → Code**. Set it to *HTML*, untick "Dis
 
 ```html
 <div id="nd-rsvp"></div>
-<script src="https://<user>.github.io/<repo>/widget/rsvp.js" defer></script>
+<script src="https://dmistry1.github.io/wedding-rsvp/widget/rsvp.js" defer></script>
 <style>
   /* Optional: match your site. Use any fonts your Squarespace site already loads. */
   #nd-rsvp {
@@ -286,3 +293,78 @@ brew install deno          # once
 npm run test:email         # the function against a throwaway DB + fake Resend (6 scenarios)
 npm run test:db            # now includes the outbox budget rules (test 13)
 ```
+
+## Phase 5: deploy and operations
+
+### Workflows
+
+| Workflow | When | What it does | Needs |
+|---|---|---|---|
+| **CI** (`ci.yml`) | every push and PR | Type-checks everything and runs all tests (database, email function, widget and admin browser tests) on throwaway databases. Builds both apps and fails if any secret or dev-only code is in the output. | nothing |
+| **Deploy** (`deploy.yml`) | push to `main`, or run it by hand | Builds and publishes `…/widget/rsvp.js` and `…/admin/` to GitHub Pages. Refuses to build with anything other than the publishable key. | variables `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` |
+| **Send queued emails** (`outbox.yml`) | every 30 min | Calls `process-outbox` to send bulk emails and any confirmations still waiting. | variable `SUPABASE_URL`, secret `OUTBOX_SECRET` |
+| **Keepalive** (`keepalive.yml`) | every 2 days | Pings the database so the free project isn't paused after 7 quiet days. Re-enables the scheduled workflows, which GitHub switches off in public repos after 60 days without commits. | variables above |
+| **Nightly backup** (`backup.yml`) | daily, ~2:40 AM Los Cabos | `pg_dump` of the data, encrypted with AES-256, kept as a workflow artifact for 30 days. | secrets `SUPABASE_DB_URL`, `BACKUP_PASSPHRASE` |
+
+Each scheduled workflow skips quietly until its settings exist. GitHub may start scheduled runs a few minutes late.
+
+**Repository settings** (GitHub → Settings → Secrets and variables → Actions):
+- **Variables** (public by design): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`.
+- **Secrets:**
+  - `OUTBOX_SECRET`: the same value as the Supabase function secret.
+  - `SUPABASE_DB_URL`: the **session pooler** connection string. GitHub's runners can't reach the direct `db.<ref>.supabase.co` address, which is IPv6-only.
+  - `BACKUP_PASSPHRASE`: keep a copy in your password manager. Without it, backups can't be opened.
+- **Pages:** Settings → Pages → Source: **GitHub Actions**.
+
+### Backups: download and restore
+
+1. Go to **Actions → Nightly backup**, open a run, and download the `rsvp-backup-YYYY-MM-DD` artifact (a zip).
+2. Decrypt it:
+   ```sh
+   unzip rsvp-backup-*.zip
+   gpg --decrypt rsvp-*.dump.gpg > rsvp.dump     # asks for BACKUP_PASSPHRASE
+   pg_restore --list rsvp.dump | grep 'TABLE DATA'   # look inside
+   ```
+3. Restore into a **new, empty** Supabase project. Never restore over the live one: make a new project, check it, then switch the widget and admin to it.
+   ```sh
+   psql "$NEW_DB_URL" -c "create extension if not exists pg_trgm with schema extensions; create extension if not exists unaccent with schema extensions;"
+   pg_restore --no-owner -d "$NEW_DB_URL" rsvp.dump
+   ```
+   `schema "public" already exists` is expected and harmless.
+4. Re-invite the admins in the new project (logins aren't part of the backup), and redeploy the `process-outbox` function and its secrets.
+
+To pull a single table back out instead, for example after a bad import, restore into a scratch project and copy the rows you need.
+
+## Go-live checklist
+
+**Supabase:**
+- [ ] Authentication → Sign In / Providers: "Allow new users to sign up" is **off**.
+- [ ] Authentication → URL Configuration: Site URL and Redirect URLs set to `https://dmistry1.github.io/wedding-rsvp/admin/`.
+- [ ] Authentication → SMTP: custom SMTP through Resend. The built-in sender allows only about 2 emails an hour.
+- [ ] Each admin invited under Authentication → Users **and** listed in Admin → Settings.
+- [ ] Database → Advisors → Security shows no errors.
+- [ ] `supabase secrets set RESEND_API_KEY=… OUTBOX_SECRET=…`, then `supabase functions deploy process-outbox --use-api`.
+
+**GitHub:**
+- [ ] Variables and secrets above are set, and Pages source is "GitHub Actions".
+- [ ] Actions → each workflow → **Run workflow** once by hand, and check it's green.
+- [ ] `BACKUP_PASSPHRASE` is saved in a password manager. Test it on one downloaded backup.
+
+**Admin:**
+- [ ] Email → Setup: From address on your verified Resend domain. **Send me a test** arrives.
+- [ ] Settings: real contact email, RSVP page URL, and deadline.
+- [ ] Events and questions reviewed.
+- [ ] **Dummy data removed** (below), then the real guest list imported.
+
+**Squarespace:**
+- [ ] The Code Block snippet is on the RSVP page. Test on a phone: search, RSVP, and check the confirmation email arrives with a working "View or update" link.
+
+### Removing the dummy data before importing real guests
+
+This keeps your events, questions and settings, and deletes only the seeded parties and guests (and their RSVPs, answers and queued emails):
+```sql
+delete from public.email_outbox where party_id in (select id from public.parties where external_key like 'seed-%');
+delete from public.activity_log where party_id in (select id from public.parties where external_key like 'seed-%');
+delete from public.parties where external_key like 'seed-%';   -- cascades to guests, invitations, responses, answers
+```
+Run it in the Supabase SQL editor, then import your CSV from Admin → Guests.

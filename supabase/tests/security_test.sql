@@ -297,7 +297,10 @@ begin
   r := public.rsvp_submit(pa, jsonb_build_object(
     'guests', jsonb_build_array(jsonb_build_object('guest_id', ap, 'first_name', 'Plus', 'last_name', 'One')),
     'responses', jsonb_set(jsonb_set(ok_responses, '{4,status}', '"attending"'), '{1,status}', '"declined"'),
-    'answers', jsonb_build_array(jsonb_build_object('question_id', q_room, 'value', false))));
+    'answers', jsonb_build_array(jsonb_build_object('question_id', q_room, 'value', false)),
+    -- An email in the payload must never replace the one on file (else anyone
+    -- could redirect a party's confirmation emails to themselves).
+    'email', 'attacker@example.test'));
   if not (r ->> 'is_update')::boolean or (r ->> 'attending')::int <> 3 then
     raise exception 'FAIL: update returned %', r;
   end if;
@@ -324,7 +327,16 @@ begin
   if (select first_name from public.guests where id = current_setting('t.b1')::uuid) <> 'Zyxwc' then
     raise exception 'FAIL: other party was modified';
   end if;
-  raise notice 'PASS 6: side effects (stale answers dropped, one email queued, log written, other party untouched)';
+  if (select confirmation_email from public.parties where id = pa) <> 'party-a@example.test'
+     or exists (select 1 from public.email_outbox where to_email like '%attacker%') then
+    raise exception 'FAIL: submitted email overwrote the address on file';
+  end if;
+  -- Rate limit: 30 submissions per party per hour (2 so far + 28 = 30; the next is refused).
+  insert into public.activity_log (party_id, action, actor, detail)
+  select pa, 'rsvp_updated', 'guest', '{"rate_test": true}' from generate_series(1, 28);
+  perform pg_temp.expect_error(pa, '{}'::jsonb, 'TOO_MANY_REQUESTS', '31st submit in an hour');
+  delete from public.activity_log where detail ->> 'rate_test' = 'true';
+  raise notice 'PASS 6: side effects (stale answers dropped, one email queued, log written, other party untouched, email not overwritten, rate limit)';
 
   -- Closed / past-deadline RSVPs are rejected server-side.
   update public.settings set rsvp_open = false;
