@@ -115,7 +115,7 @@ function Login({ unauthorized, onDevSignIn }: { unauthorized: string | null; onD
     });
     if (error) {
       setState('idle');
-      setError(/signups|not found|not allowed/i.test(error.message) ? 'That email isn’t set up as an admin.' : errorMessage(error));
+      setError(/signups|not found|not allowed/i.test(error.message) ? 'That email isn’t set up as an admin, or hasn’t accepted its invitation yet. Open the invite email from Supabase and click “Accept the invite” first.' : errorMessage(error));
       return;
     }
     setState('sent');
