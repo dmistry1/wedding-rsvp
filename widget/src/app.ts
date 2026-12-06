@@ -4,8 +4,9 @@ import { ApiError, type Api } from './api';
 import { h } from './dom';
 import { buildIcs, downloadFile, formatAnswer, formatDate, formatTimeRange, groupByDay } from './format';
 import {
-  answerKey, applies, attendingEvents, buildPayload, eventQuestions, fieldId, guestAttending, guestById,
-  guestName, guestQuestions, initState, partyQuestions, respKey, validate, type FormState,
+  answerKey, applies, attendingEvents, buildPayload, eventQuestions, fieldId, guestById,
+  guestName, guestQuestions, initState, partyQuestions, plusOnes, respKey, setBringing, validate,
+  visibleGuestIds, type FormState,
 } from './logic';
 import { renderQuestion } from './questions';
 import type { PublicSettings, SearchMatch, Status, SubmitResult } from './types';
@@ -28,6 +29,7 @@ function errorText(e: unknown): string {
     case 'REQUIRED_MISSING':
     case 'INVALID_ANSWER':
     case 'PLUS_ONE_NAME_REQUIRED':
+    case 'EMAIL_REQUIRED':
       return e.detail || 'Please check your answers.';
     default:
       return 'Something went wrong. Please try again.';
@@ -291,8 +293,6 @@ export class RsvpApp {
         );
       const extras = region(() => {
         const out: (Node | null)[] = [];
-        // Plus-one name fields appear once, on the first event they're attending.
-        if (g.is_plus_one && guestAttending(s, gid)[0] === eid) out.push(plusOneFields(gid));
         for (const q of eventQuestions(s, eid)) {
           if (!applies(s, q, gid, eid)) continue;
           const key = answerKey(q.id, gid, eid);
@@ -301,7 +301,7 @@ export class RsvpApp {
         return out;
       }, 'nd-extras');
       const labelId = `nd-gl-${gid}-${eid}`;
-      return h('div', { class: 'nd-guest-row' },
+      const row = h('div', { class: 'nd-guest-row' },
         h('div', { class: 'nd-status', role: 'radiogroup', 'aria-labelledby': labelId },
           h('div', { class: 'nd-guest-name', id: labelId },
             h('span', { 'data-gname': gid }, guestName(s, g)),
@@ -311,10 +311,30 @@ export class RsvpApp {
         ),
         extras,
       );
+      // Keep the radios in step with state (e.g. "Everyone's attending", or
+      // "Bringing a guest?" changing), and only show a plus-one who's coming.
+      refreshers.push(() => {
+        const st = s.statuses.get(respKey(gid, eid));
+        row.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`).forEach((r) => (r.checked = r.value === st));
+        if (g.is_plus_one) row.hidden = s.bringing.get(gid) !== true;
+      });
+      if (g.is_plus_one) row.hidden = s.bringing.get(gid) !== true;
+      return row;
     };
 
     const eventCard = (e: (typeof s.data.events)[number]) => {
       const rows = e.guest_ids.map((gid) => guestRow(gid, e.id));
+      const allBtn = h('div', { class: 'nd-all' }, h('button', {
+        type: 'button', class: 'nd-btn nd-btn-outline',
+        onclick: () => {
+          for (const gid of visibleGuestIds(s, e.guest_ids)) s.statuses.set(respKey(gid, e.id), 'attending');
+          refreshAll();
+          this.announce(`Everyone marked as attending ${e.name}`);
+        },
+      }, h('span', { class: 'nd-tick', 'aria-hidden': 'true' }, '✓'), 'Everyone’s attending'));
+      const syncAll = () => (allBtn.hidden = visibleGuestIds(s, e.guest_ids).length < 2);
+      syncAll();
+      refreshers.push(syncAll);
       const card = h('article', { class: 'nd-event', 'aria-labelledby': `nd-ev-${e.id}` },
         e.image_url ? h('img', { class: 'nd-event-img', src: e.image_url, alt: '', loading: 'lazy' }) : null,
         h('div', { class: 'nd-event-head' },
@@ -323,17 +343,7 @@ export class RsvpApp {
           e.attire ? h('p', { class: 'nd-event-meta' }, h('span', { class: 'nd-meta-label' }, 'Attire: '), e.attire) : null,
           e.description ? h('p', { class: 'nd-event-desc' }, e.description) : null,
         ),
-        e.guest_ids.length > 1
-          ? h('div', { class: 'nd-all' }, h('button', {
-              type: 'button', class: 'nd-btn nd-btn-outline',
-              onclick: () => {
-                for (const gid of e.guest_ids) s.statuses.set(respKey(gid, e.id), 'attending');
-                card.querySelectorAll<HTMLInputElement>('input[type=radio][value=attending]').forEach((r) => (r.checked = true));
-                refreshAll();
-                this.announce(`Everyone marked as attending ${e.name}`);
-              },
-            }, h('span', { class: 'nd-tick', 'aria-hidden': 'true' }, '✓'), 'Everyone’s attending'))
-          : null,
+        allBtn,
         h('div', { class: 'nd-guests' }, rows),
       );
       return card;
@@ -370,14 +380,15 @@ export class RsvpApp {
 
     const emailInput = h('input', {
       id: fieldId.email, class: 'nd-input', type: 'email', autocomplete: 'email', maxlength: 254, value: s.email,
+      required: true, 'aria-required': 'true',
       'aria-describedby': 'nd-email-help',
     });
     emailInput.addEventListener('input', () => (s.email = emailInput.value));
     const emailBlock = s.data.party.has_email
       ? h('p', { class: 'nd-muted' }, `We’ll email a confirmation to ${s.data.party.email_hint}.`)
       : h('div', { class: 'nd-field' },
-          h('label', { class: 'nd-label', for: fieldId.email }, 'Email for your confirmation (optional)'),
-          h('p', { class: 'nd-help', id: 'nd-email-help' }, 'We’ll send a copy of your RSVP here.'),
+          h('label', { class: 'nd-label', for: fieldId.email }, 'Your email', h('span', { class: 'nd-req', 'aria-hidden': 'true' }, ' *')),
+          h('p', { class: 'nd-help', id: 'nd-email-help' }, 'We’ll send your RSVP confirmation and wedding updates here.'),
           emailInput,
         );
 
@@ -402,6 +413,35 @@ export class RsvpApp {
       this.announce(`${errors.length} ${errors.length === 1 ? 'thing' : 'things'} to fix before you continue`);
     };
 
+    // "Bringing a guest?" — one question per plus-one instead of a
+    // Yes/No for them at every event.
+    const pos = plusOnes(s);
+    const bringingCard = pos.length ? h('section', { class: 'nd-card nd-bring' },
+      pos.map((g) => {
+        const host = guestById(s, g.plus_one_of ?? '');
+        const solo = s.data.guests.filter((x) => !x.is_plus_one).length === 1;
+        const title = pos.length > 1 && host?.first_name ? `Is ${host.first_name} bringing a guest?` : 'Bringing a guest?';
+        const name = `bring-${g.id}`;
+        const opt = (yes: boolean, label: string) =>
+          h('label', { class: 'nd-pill' },
+            h('input', {
+              type: 'radio', name, value: yes ? 'yes' : 'no', class: 'nd-visually-hidden',
+              checked: s.bringing.get(g.id) === yes, id: yes ? fieldId.bringing(g.id) : undefined,
+              onchange: () => { setBringing(s, g.id, yes); refreshAll(); },
+            }),
+            h('span', null, label));
+        const labelId = `nd-bring-l-${g.id}`;
+        return h('div', { class: 'nd-bring-item' },
+          h('h3', { class: 'nd-h3', id: labelId }, title),
+          h('p', { class: 'nd-help' }, 'You’re welcome to bring a guest to the celebrations.'),
+          h('div', { class: 'nd-pills', role: 'radiogroup', 'aria-labelledby': labelId },
+            opt(true, 'Yes, I’m bringing a guest'), opt(false, solo ? 'No, just me' : 'No, just us')),
+          region(() => s.bringing.get(g.id)
+            ? [plusOneFields(g.id), h('p', { class: 'nd-help nd-bring-next' }, 'Then let us know below which events they’ll join.')]
+            : []),
+        );
+      })) : null;
+
     const deadline = s.data.settings.deadline;
     this.show(
       h('div', { class: 'nd-form' },
@@ -414,6 +454,7 @@ export class RsvpApp {
           ),
           h('button', { type: 'button', class: 'nd-link', onclick: () => this.showSearch() }, 'Not you? Search again'),
         ),
+        bringingCard,
         groupByDay(s.data.events, tz).map((day) =>
           h('section', { class: 'nd-day' }, h('h3', { class: 'nd-day-title' }, day.label), day.events.map(eventCard)),
         ),
@@ -556,7 +597,7 @@ export class RsvpApp {
           h('h4', { class: 'nd-summary-title' }, e.name,
             h('span', { class: 'nd-muted' }, ` · ${formatDate(e.starts_at, tz)}, ${formatTimeRange(e, tz)}`)),
           h('ul', { class: 'nd-summary-guests' },
-            e.guest_ids.map((gid) => {
+            visibleGuestIds(s, e.guest_ids).map((gid) => {
               const st = s.statuses.get(respKey(gid, e.id));
               return h('li', null,
                 h('span', null, guestName(s, guestById(s, gid)!)),

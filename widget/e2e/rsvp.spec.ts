@@ -71,20 +71,23 @@ test('full flow: pending party with an unnamed plus-one', async ({ page }) => {
   await expect(event(page, 'Haldi')).toHaveCount(0);
 
   // Submitting empty lists what's missing; clicking an item focuses it.
+  // The plus-one is one "Bringing a guest?" question, not a row per event.
+  await expect(page.getByRole('radiogroup', { name: 'Guest of Rajesh' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Review RSVP' }).click();
-  await expect(page.getByText('4 things to fix:')).toBeVisible();
-  await expect(page.getByText(/Ceremony \(4 things\)|Please respond for Rajesh Patel — Ceremony/)).toBeVisible();
+  await expect(page.getByText('3 things to fix:')).toBeVisible();
+  await expect(page.getByText('Please let us know if you’re bringing a guest')).toBeVisible();
+  await expect(page.getByText(/Please respond for Rajesh Patel — Ceremony/)).toBeVisible();
 
   await choose(page, 'Ceremony', 'Rajesh Patel', 'Attending');
   await choose(page, 'Reception', 'Rajesh Patel', 'Attending');
-  await choose(page, 'Ceremony', 'Guest of Rajesh', 'Attending');
-  await choose(page, 'Reception', 'Guest of Rajesh', 'Attending');
+  await page.getByRole('radiogroup', { name: 'Bringing a guest?' }).getByText('Yes, I’m bringing a guest').click();
 
-  // Plus-one name fields appear once (first attended event) and rename the row everywhere.
+  // Name fields appear once, in the "Bringing a guest?" card, and rename the rows.
   await expect(page.getByText('Who are you bringing?')).toHaveCount(1);
   await page.getByLabel('First name').fill('Kavya');
   await page.getByLabel('Last name').fill('Iyer');
-  await expect(event(page, 'Reception').getByRole('radiogroup', { name: 'Kavya Iyer' })).toBeVisible();
+  await choose(page, 'Ceremony', 'Kavya Iyer', 'Attending');
+  await choose(page, 'Reception', 'Kavya Iyer', 'Attending');
 
   // Reception meal question shows per attending guest (required).
   const reception = event(page, 'Reception');
@@ -157,7 +160,9 @@ test('party with no email can add one', async ({ page }) => {
   await choose(page, 'Ceremony', 'Linh Nguyen', 'Attending');
   await choose(page, 'Reception', 'Linh Nguyen', 'Not attending');
   await page.getByRole('group', { name: /room block/ }).getByText('No').click();
-  const email = page.getByLabel('Email for your confirmation (optional)');
+  const email = page.getByLabel('Your email');
+  await page.getByRole('button', { name: 'Review RSVP' }).click();
+  await expect(page.getByText('Please add your email address')).toBeVisible();
   await email.fill('not-an-email');
   await page.getByRole('button', { name: 'Review RSVP' }).click();
   await expect(page.getByText('That email address doesn’t look right')).toBeVisible();
@@ -284,6 +289,8 @@ test('"Everyone’s attending" is a centred button that marks the whole party', 
   await search(page, 'Rajesh Patel');
   const card = page.locator('.nd-event').filter({ hasText: 'Ceremony' });
   const btn = card.getByRole('button', { name: 'Everyone’s attending' });
+  await expect(btn).toBeHidden();   // just Rajesh until he says he's bringing a guest
+  await page.getByRole('radiogroup', { name: 'Bringing a guest?' }).getByText('Yes, I’m bringing a guest').click();
   await expect(btn).toBeVisible();
   const [b, c] = await Promise.all([btn.boundingBox(), card.boundingBox()]);
   expect(Math.abs(b!.x + b!.width / 2 - (c!.x + c!.width / 2))).toBeLessThan(2);   // centred
@@ -291,4 +298,30 @@ test('"Everyone’s attending" is a centred button that marks the whole party', 
   await btn.click();
   await expect(card.getByRole('radio', { name: 'Attending', exact: true })).toHaveCount(2);
   for (const r of await card.getByRole('radio', { name: 'Attending', exact: true }).all()) await expect(r).toBeChecked();
+});
+
+test('"No, just me" hides the plus-one and declines them everywhere', async ({ page }) => {
+  // Earlier tests share the DB; start this party from scratch.
+  await sql(`delete from responses r using invitations i, guests g, parties p where r.invitation_id = i.id and i.guest_id = g.id
+    and g.party_id = p.id and p.label = 'Rajesh Patel & Guest'`);
+  await sql(`update guests g set first_name = null, last_name = null from parties p where g.party_id = p.id
+    and p.label = 'Rajesh Patel & Guest' and g.is_plus_one`);
+  await search(page, 'Rajesh Patel');
+  const group = page.getByRole('radiogroup', { name: 'Bringing a guest?' });
+  await group.getByText('Yes, I’m bringing a guest').click();
+  await expect(page.getByRole('radiogroup', { name: 'Guest of Rajesh' })).toHaveCount(2);
+  await group.getByText('No, just me').click();
+  await expect(page.getByRole('radiogroup', { name: 'Guest of Rajesh' })).toHaveCount(0);
+  await expect(page.getByText('Who are you bringing?')).toHaveCount(0);
+  await choose(page, 'Ceremony', 'Rajesh Patel', 'Not attending');
+  await choose(page, 'Reception', 'Rajesh Patel', 'Not attending');
+  await page.getByRole('button', { name: 'Review RSVP' }).click();
+  await expect(page.getByRole('heading', { name: 'Review your RSVP' })).toBeFocused();
+  await expect(page.getByText('Guest of Rajesh')).toHaveCount(0);   // unused plus-one not listed
+  await page.getByRole('button', { name: 'Submit RSVP' }).click();
+  await expect(page.getByRole('heading', { name: /Thank you/ })).toBeVisible();
+  const rows = await sql(`select g.is_plus_one, r.status from responses r join invitations i on i.id = r.invitation_id
+    join guests g on g.id = i.guest_id join parties p on p.id = g.party_id where p.label = 'Rajesh Patel & Guest' and g.is_plus_one`);
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.every((r) => r.status === 'declined')).toBe(true);
 });

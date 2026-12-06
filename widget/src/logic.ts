@@ -8,6 +8,7 @@ export interface FormState {
   statuses: Map<string, Status>;                          // `${guestId}|${eventId}`
   answers: Map<string, AnswerValue>;                      // answerKey()
   names: Map<string, { first: string; last: string }>;    // plus-one names
+  bringing: Map<string, boolean>;                         // plus-one id -> "bringing a guest?" (unset = not answered)
   email: string;
 }
 
@@ -21,10 +22,35 @@ export function initState(data: PartyData): FormState {
   const answers = new Map<string, AnswerValue>();
   for (const a of data.answers) answers.set(answerKey(a.question_id, a.guest_id, a.event_id), a.value);
   const names = new Map<string, { first: string; last: string }>();
+  const bringing = new Map<string, boolean>();
   for (const g of data.guests) {
-    if (g.is_plus_one) names.set(g.id, { first: g.first_name ?? '', last: g.last_name ?? '' });
+    if (!g.is_plus_one) continue;
+    names.set(g.id, { first: g.first_name ?? '', last: g.last_name ?? '' });
+    // Already answered before? Bringing = attending anything (or named).
+    const mine = data.responses.filter((r) => r.guest_id === g.id);
+    if (mine.length) bringing.set(g.id, mine.some((r) => r.status === 'attending') || !!g.first_name);
   }
-  return { data, statuses, answers, names, email: '' };
+  return { data, statuses, answers, names, bringing, email: '' };
+}
+
+// ---- Plus-ones ("Bringing a guest?") ------------------------------------------
+
+export const plusOnes = (s: FormState) => s.data.guests.filter((g) => g.is_plus_one);
+const isPlusOne = (s: FormState, gid: string) => !!guestById(s, gid)?.is_plus_one;
+
+/** Guests shown on an event card: a plus-one only once they're coming. */
+export const visibleGuestIds = (s: FormState, guestIds: string[]) =>
+  guestIds.filter((gid) => !isPlusOne(s, gid) || s.bringing.get(gid) === true);
+
+/** Yes/No to bringing a guest. "No" declines the plus-one everywhere. */
+export function setBringing(s: FormState, gid: string, yes: boolean) {
+  const was = s.bringing.get(gid);
+  s.bringing.set(gid, yes);
+  for (const e of s.data.events) {
+    if (!e.guest_ids.includes(gid)) continue;
+    if (!yes) s.statuses.set(respKey(gid, e.id), 'declined');
+    else if (was === false) s.statuses.delete(respKey(gid, e.id));   // let them choose again
+  }
 }
 
 // ---- Names ---------------------------------------------------------------
@@ -119,6 +145,7 @@ export const fieldId = {
   answer: (qid: string, guestId: string | null, eventId: string | null) =>
     `nd-q-${qid}-${guestId ?? 'p'}-${eventId ?? 'x'}`,
   plusOne: (guestId: string) => `nd-po-${guestId}`,
+  bringing: (guestId: string) => `nd-bring-${guestId}`,
   email: 'nd-email',
 };
 
@@ -126,17 +153,21 @@ export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export function validate(s: FormState): FormError[] {
   const errors: FormError[] = [];
+  for (const g of plusOnes(s)) {
+    const host = guestById(s, g.plus_one_of ?? '');
+    const many = plusOnes(s).length > 1;
+    if (!s.bringing.has(g.id)) {
+      errors.push({ message: many && host?.first_name ? `Is ${host.first_name} bringing a guest?` : 'Please let us know if you’re bringing a guest', target: fieldId.bringing(g.id) });
+    } else if (s.bringing.get(g.id) && !s.names.get(g.id)?.first.trim()) {
+      errors.push({ message: 'Please add your guest’s name', target: fieldId.plusOne(g.id) });
+    }
+  }
   for (const e of s.data.events) {
-    for (const gid of e.guest_ids) {
+    for (const gid of visibleGuestIds(s, e.guest_ids)) {
       if (!s.statuses.has(respKey(gid, e.id))) {
         const g = guestById(s, gid)!;
         errors.push({ message: `Please respond for ${guestName(s, g)} — ${e.name}`, target: fieldId.status(gid, e.id) });
       }
-    }
-  }
-  for (const g of s.data.guests) {
-    if (g.is_plus_one && guestAttending(s, g.id).length > 0 && !s.names.get(g.id)?.first.trim()) {
-      errors.push({ message: 'Please add your guest’s name', target: fieldId.plusOne(g.id) });
     }
   }
   for (const { q, guestId, eventId } of applicableSlots(s)) {
@@ -148,7 +179,9 @@ export function validate(s: FormState): FormError[] {
       errors.push({ message: `${q.label}${who} is too long`, target: fieldId.answer(q.id, guestId, eventId) });
     }
   }
-  if (s.email.trim() && !EMAIL_RE.test(s.email.trim())) {
+  if (!s.data.party.has_email && !s.email.trim()) {
+    errors.push({ message: 'Please add your email address', target: fieldId.email });
+  } else if (s.email.trim() && !EMAIL_RE.test(s.email.trim())) {
     errors.push({ message: 'That email address doesn’t look right', target: fieldId.email });
   }
   return errors;
@@ -167,7 +200,7 @@ export function buildPayload(s: FormState) {
   const guests = s.data.guests
     .filter((g) => g.is_plus_one)
     .map((g) => {
-      const n = s.names.get(g.id) ?? { first: '', last: '' };
+      const n = s.bringing.get(g.id) ? s.names.get(g.id) ?? { first: '', last: '' } : { first: '', last: '' };
       return { guest_id: g.id, first_name: n.first.trim(), last_name: n.last.trim() };
     });
   // Send every applicable slot, including cleared ones (null = delete).

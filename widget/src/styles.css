@@ -179,6 +179,13 @@ textarea.nd-input { resize: vertical; min-height: 96px; }
 .nd-event-meta { font-size: 15px; color: var(--nd-color-muted); }
 .nd-meta-label { font-weight: 600; }
 .nd-event-desc { margin-top: 8px; font-size: 15px; }
+/* "Bringing a guest?" card */
+.nd-bring .nd-h3 { margin-top: 0; }
+.nd-bring-item + .nd-bring-item { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--nd-color-border); }
+.nd-bring .nd-plusone { margin-top: 16px; }
+.nd-bring-next { margin: 12px 0 0; }
+.nd-all[hidden], .nd-guest-row[hidden] { display: none; }
+
 /* "Everyone's attending": a centred outline button between the details and the guests */
 .nd-all { display: flex; justify-content: center; margin: 6px 24px 10px; }
 .nd-btn-outline {

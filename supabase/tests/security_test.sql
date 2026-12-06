@@ -613,6 +613,48 @@ begin
 end;
 $$;
 
+-- 14. Plus-ones for every family + required email (migration 0008).
+reset role;
+do $$
+declare pid uuid; g1 uuid; g2 uuid; po uuid; ev uuid; r jsonb;
+begin
+  update public.settings set auto_plus_one = true, rsvp_open = true, rsvp_deadline = null;
+  update public.questions set is_active = false;   -- test rolls back
+  select id into ev from public.events where is_active order by starts_at limit 1;
+  insert into public.parties (label) values ('Auto PO family') returning id into pid;
+  insert into public.guests (party_id, first_name, sort_order) values (pid, 'Ana', 10) returning id into g1;
+  insert into public.guests (party_id, first_name, sort_order) values (pid, 'Ben', 20) returning id into g2;
+  select id into po from public.guests where party_id = pid and is_plus_one;
+  if po is null or (select plus_one_of from public.guests where id = po) <> g1
+     or (select count(*) from public.guests where party_id = pid and is_plus_one) <> 1 then
+    raise exception 'FAIL: expected exactly one plus-one, on the first guest';
+  end if;
+  insert into public.invitations (guest_id, event_id) values (g1, ev), (g2, ev);
+  if not exists (select 1 from public.invitations where guest_id = po and event_id = ev) then
+    raise exception 'FAIL: plus-one did not follow host invitation';
+  end if;
+  -- No email on file and none given -> EMAIL_REQUIRED (nothing saved).
+  set local role anon;
+  perform pg_temp.expect_error(pid, jsonb_build_object('responses', jsonb_build_array(
+    jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
+    jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
+    jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'declined'))),
+    'EMAIL_REQUIRED', 'party without an email');
+  r := public.rsvp_submit(pid, jsonb_build_object('email', 'ana@example.com', 'responses', jsonb_build_array(
+    jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
+    jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
+    jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'declined'))));
+  if not (r ->> 'ok')::boolean then raise exception 'FAIL: submit with email returned %', r; end if;
+  reset role;
+  delete from public.invitations where guest_id = g1 and event_id = ev;
+  if exists (select 1 from public.invitations where guest_id = po and event_id = ev) then
+    raise exception 'FAIL: plus-one invitation not removed with host''s';
+  end if;
+  update public.settings set auto_plus_one = false;
+  raise notice 'PASS 14: auto plus-one per family, invitations follow host, email required';
+end;
+$$;
+
 reset role;
 \echo 'ALL TESTS PASSED'
 rollback;
