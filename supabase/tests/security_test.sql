@@ -675,6 +675,31 @@ begin
 end;
 $$;
 
+-- 16. Auto plus-one when a whole family is inserted in one statement.
+reset role;
+do $$
+declare pid uuid; ev uuid;
+begin
+  update public.settings set auto_plus_one = true;
+  select id into ev from public.events where is_active order by starts_at limit 1;
+  insert into public.parties (label) values ('x') returning id into pid;
+  with g as (insert into public.guests (party_id, first_name, last_name, sort_order)
+             values (pid, 'Maruti', 'K', 10), (pid, 'Shree', 'K', 20), (pid, 'Lokesh', 'K', 30) returning id)
+  insert into public.invitations (guest_id, event_id) select id, ev from g;
+  if (select count(*) from public.guests where party_id = pid and is_plus_one) <> 1 then
+    raise exception 'FAIL: multi-row insert gave % plus-ones', (select count(*) from public.guests where party_id = pid and is_plus_one);
+  end if;
+  if (select h.first_name from public.guests p join public.guests h on h.id = p.plus_one_of where p.party_id = pid and p.is_plus_one) <> 'Maruti' then
+    raise exception 'FAIL: plus-one not on the first guest';
+  end if;
+  if not exists (select 1 from public.invitations i join public.guests p on p.id = i.guest_id where p.party_id = pid and p.is_plus_one and i.event_id = ev) then
+    raise exception 'FAIL: plus-one not invited';
+  end if;
+  update public.settings set auto_plus_one = false;
+  raise notice 'PASS 16: auto plus-one for a family added in one go';
+end;
+$$;
+
 reset role;
 \echo 'ALL TESTS PASSED'
 rollback;
