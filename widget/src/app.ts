@@ -385,10 +385,10 @@ export class RsvpApp {
     });
     emailInput.addEventListener('input', () => (s.email = emailInput.value));
     const emailBlock = s.data.party.has_email
-      ? h('p', { class: 'nd-muted' }, `We’ll email a confirmation to ${s.data.party.email_hint}.`)
+      ? h('p', { class: 'nd-muted' }, `We’ll send wedding updates to ${s.data.party.email_hint}.`)
       : h('div', { class: 'nd-field' },
           h('label', { class: 'nd-label', for: fieldId.email }, 'Your email', h('span', { class: 'nd-req', 'aria-hidden': 'true' }, ' *')),
-          h('p', { class: 'nd-help', id: 'nd-email-help' }, 'We’ll send your RSVP confirmation and wedding updates here.'),
+          h('p', { class: 'nd-help', id: 'nd-email-help' }, 'We’ll use this to send you wedding updates.'),
           emailInput,
         );
 
@@ -528,13 +528,11 @@ export class RsvpApp {
 
   private showDone() {
     const s = this.state!;
-    const r = this.lastResult!;
     const events = attendingEvents(s);
     this.show(
       h('div', { class: 'nd-card' },
         this.heading('Thank you!'),
         h('p', null, events.length ? 'Your RSVP is saved. We can’t wait to celebrate with you!' : 'Your RSVP is saved. You’ll be missed!'),
-        r.email_queued && r.email_hint ? h('p', { class: 'nd-muted' }, `A confirmation email is on its way to ${r.email_hint}.`) : null,
         events.length
           ? h('button', {
               type: 'button', class: 'nd-btn nd-btn-primary',

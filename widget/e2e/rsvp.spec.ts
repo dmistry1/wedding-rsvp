@@ -110,7 +110,7 @@ test('full flow: pending party with an unnamed plus-one', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Submit RSVP' }).click();
   await expect(page.getByRole('heading', { name: 'Thank you!' })).toBeVisible();
-  await expect(page.getByText('A confirmation email is on its way to r***@example.com.')).toBeVisible();
+  await expect(page.getByText(/confirmation/i)).toHaveCount(0);   // no confirmation promised
 
   // Calendar export contains exactly the attended events.
   const [download] = await Promise.all([
@@ -173,7 +173,8 @@ test('party with no email can add one', async ({ page }) => {
   const kick = page.waitForRequest((r) => r.url().endsWith('/functions/v1/process-outbox') && r.method() === 'POST');
   await page.route('**/functions/v1/process-outbox', (r) => r.fulfill({ json: { ok: true } }));
   await page.getByRole('button', { name: 'Submit RSVP' }).click();
-  await expect(page.getByText('A confirmation email is on its way to l***@example.org.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Thank you!' })).toBeVisible();
+  await expect(page.getByText(/confirmation/i)).toHaveCount(0);
   const req = await kick;
   expect(req.headers()['authorization']).toBeUndefined();
 });
