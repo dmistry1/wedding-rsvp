@@ -279,3 +279,16 @@ test('production bundle: loads twice safely, mounts late containers', async ({ p
   await expect(page.getByRole('heading', { name: 'RSVP' })).toHaveCount(1);
   expect(errors.filter((e) => !/CORS|Failed to load/.test(e))).toEqual([]);
 });
+
+test('"Everyone’s attending" is a centred button that marks the whole party', async ({ page }) => {
+  await search(page, 'Rajesh Patel');
+  const card = page.locator('.nd-event').filter({ hasText: 'Ceremony' });
+  const btn = card.getByRole('button', { name: 'Everyone’s attending' });
+  await expect(btn).toBeVisible();
+  const [b, c] = await Promise.all([btn.boundingBox(), card.boundingBox()]);
+  expect(Math.abs(b!.x + b!.width / 2 - (c!.x + c!.width / 2))).toBeLessThan(2);   // centred
+  expect(b!.height).toBeGreaterThanOrEqual(44);                                     // tappable
+  await btn.click();
+  await expect(card.getByRole('radio', { name: 'Attending', exact: true })).toHaveCount(2);
+  for (const r of await card.getByRole('radio', { name: 'Attending', exact: true }).all()) await expect(r).toBeChecked();
+});

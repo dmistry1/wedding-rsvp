@@ -324,15 +324,15 @@ export class RsvpApp {
           e.description ? h('p', { class: 'nd-event-desc' }, e.description) : null,
         ),
         e.guest_ids.length > 1
-          ? h('button', {
-              type: 'button', class: 'nd-link nd-all',
+          ? h('div', { class: 'nd-all' }, h('button', {
+              type: 'button', class: 'nd-btn nd-btn-outline',
               onclick: () => {
                 for (const gid of e.guest_ids) s.statuses.set(respKey(gid, e.id), 'attending');
                 card.querySelectorAll<HTMLInputElement>('input[type=radio][value=attending]').forEach((r) => (r.checked = true));
                 refreshAll();
                 this.announce(`Everyone marked as attending ${e.name}`);
               },
-            }, 'Everyone’s attending')
+            }, h('span', { class: 'nd-tick', 'aria-hidden': 'true' }, '✓'), 'Everyone’s attending'))
           : null,
         h('div', { class: 'nd-guests' }, rows),
       );

@@ -179,7 +179,14 @@ textarea.nd-input { resize: vertical; min-height: 96px; }
 .nd-event-meta { font-size: 15px; color: var(--nd-color-muted); }
 .nd-meta-label { font-weight: 600; }
 .nd-event-desc { margin-top: 8px; font-size: 15px; }
-.nd-all { margin: 0 24px 4px; }
+/* "Everyone's attending": a centred outline button between the details and the guests */
+.nd-all { display: flex; justify-content: center; margin: 6px 24px 10px; }
+.nd-btn-outline {
+  gap: 8px; min-width: 220px; border: 1.5px solid var(--nd-color-primary); color: var(--nd-color-primary);
+  background: transparent;
+}
+.nd-btn-outline:hover { background: var(--nd-color-primary); color: var(--nd-color-on-primary); }
+.nd-tick { font-size: 16px; line-height: 1; }
 .nd-guests { padding: 4px 24px 12px; }
 .nd-guest-row { padding: 14px 0; border-top: 1px solid var(--nd-color-border); }
 .nd-guest-row:first-child { border-top: 0; }
@@ -233,7 +240,8 @@ textarea.nd-input { resize: vertical; min-height: 96px; }
   .nd-card { padding: 22px 16px; }
   .nd-event-head { padding: 18px 16px 6px; }
   .nd-guests { padding: 2px 16px 10px; }
-  .nd-all { margin: 0 16px 4px; }
+  .nd-all { margin: 6px 16px 10px; }
+  .nd-all .nd-btn { width: 100%; }
   .nd-search-row { flex-direction: column; }
   .nd-pills { width: 100%; }
   .nd-status .nd-pill { flex: 1; }
