@@ -60,12 +60,12 @@ test('two matches show an "Is this you?" picker', async ({ page }) => {
   const cards = page.getByRole('button', { name: /This is me/ });
   await expect(cards).toHaveCount(2);
   await page.getByRole('button', { name: /Priya Shah \(Chicago\)/ }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome, Priya Shah (Chicago)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome, Priya' })).toBeVisible();
 });
 
 test('full flow: pending party with an unnamed plus-one', async ({ page }) => {
   await search(page, 'Rajesh Patel');
-  await expect(page.getByRole('heading', { name: 'Welcome, Rajesh Patel & Guest' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome, Rajesh' })).toBeVisible();
   // Only invited events are shown.
   await expect(events(page)).toHaveCount(2);
   await expect(event(page, 'Haldi')).toHaveCount(0);
@@ -80,7 +80,7 @@ test('full flow: pending party with an unnamed plus-one', async ({ page }) => {
 
   await choose(page, 'Ceremony', 'Rajesh Patel', 'Attending');
   await choose(page, 'Reception', 'Rajesh Patel', 'Attending');
-  await page.getByRole('radiogroup', { name: 'Bringing a guest?' }).getByText('Yes, I’m bringing a guest').click();
+  await page.getByRole('radiogroup', { name: 'Bringing a guest?' }).getByText('Yes', { exact: true }).click();
 
   // Name fields appear once, in the "Bringing a guest?" card, and rename the rows.
   await expect(page.getByText('Who are you bringing?')).toHaveCount(1);
@@ -222,7 +222,7 @@ test('retries a dropped request, then shows a friendly error', async ({ page }) 
   let calls = 0;
   await page.route('**/rest/v1/rpc/rsvp_search', (route) => (++calls === 1 ? route.abort() : route.continue()));
   await search(page, 'Claire Dubois');
-  await expect(page.getByRole('heading', { name: 'Welcome, Claire Dubois' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome, Claire' })).toBeVisible();
   expect(calls).toBe(2);
 
   await page.goto('/');
@@ -236,7 +236,7 @@ test('keyboard only: search, choose, review', async ({ page }) => {
   await page.getByLabel('Enter your first and last name').focus();
   await page.keyboard.type('Claire Dubois');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Welcome, Claire Dubois' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Welcome, Claire' })).toBeFocused();
   // Tab to the first radio and pick with the keyboard.
   const first = event(page, 'Ceremony').getByRole('radio', { name: 'Attending', exact: true });
   await first.focus();
@@ -291,7 +291,7 @@ test('"Everyone’s attending" is a centred button that marks the whole party', 
   const card = page.locator('.nd-event').filter({ hasText: 'Ceremony' });
   const btn = card.getByRole('button', { name: 'Everyone’s attending' });
   await expect(btn).toBeHidden();   // just Rajesh until he says he's bringing a guest
-  await page.getByRole('radiogroup', { name: 'Bringing a guest?' }).getByText('Yes, I’m bringing a guest').click();
+  await page.getByRole('radiogroup', { name: 'Bringing a guest?' }).getByText('Yes', { exact: true }).click();
   await expect(btn).toBeVisible();
   const [b, c] = await Promise.all([btn.boundingBox(), card.boundingBox()]);
   expect(Math.abs(b!.x + b!.width / 2 - (c!.x + c!.width / 2))).toBeLessThan(2);   // centred
@@ -301,7 +301,7 @@ test('"Everyone’s attending" is a centred button that marks the whole party', 
   for (const r of await card.getByRole('radio', { name: 'Attending', exact: true }).all()) await expect(r).toBeChecked();
 });
 
-test('"No, just me" hides the plus-one and declines them everywhere', async ({ page }) => {
+test('"No" hides the plus-one and declines them everywhere', async ({ page }) => {
   // Earlier tests share the DB; start this party from scratch.
   await sql(`delete from responses r using invitations i, guests g, parties p where r.invitation_id = i.id and i.guest_id = g.id
     and g.party_id = p.id and p.label = 'Rajesh Patel & Guest'`);
@@ -309,9 +309,9 @@ test('"No, just me" hides the plus-one and declines them everywhere', async ({ p
     and p.label = 'Rajesh Patel & Guest' and g.is_plus_one`);
   await search(page, 'Rajesh Patel');
   const group = page.getByRole('radiogroup', { name: 'Bringing a guest?' });
-  await group.getByText('Yes, I’m bringing a guest').click();
+  await group.getByText('Yes', { exact: true }).click();
   await expect(page.getByRole('radiogroup', { name: 'Guest of Rajesh' })).toHaveCount(2);
-  await group.getByText('No, just me').click();
+  await group.getByText('No', { exact: true }).click();
   await expect(page.getByRole('radiogroup', { name: 'Guest of Rajesh' })).toHaveCount(0);
   await expect(page.getByText('Who are you bringing?')).toHaveCount(0);
   await choose(page, 'Ceremony', 'Rajesh Patel', 'Not attending');

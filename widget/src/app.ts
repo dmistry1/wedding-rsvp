@@ -36,6 +36,15 @@ function errorText(e: unknown): string {
   }
 }
 
+/** One or two people: their first names ("Priya", "Ashish & Nimisha").
+ *  Three or more: the party's name ("The Mehta Family"). */
+function greeting(s: FormState): string {
+  const firsts = s.data.guests.filter((g) => !g.is_plus_one && g.first_name).map((g) => g.first_name!.trim());
+  if (firsts.length === 1) return firsts[0];
+  if (firsts.length === 2) return `${firsts[0]} & ${firsts[1]}`;
+  return s.data.party.label;
+}
+
 export class RsvpApp {
   private view: HTMLElement;
   private live: HTMLElement;
@@ -419,7 +428,6 @@ export class RsvpApp {
     const bringingCard = pos.length ? h('section', { class: 'nd-card nd-bring' },
       pos.map((g) => {
         const host = guestById(s, g.plus_one_of ?? '');
-        const solo = s.data.guests.filter((x) => !x.is_plus_one).length === 1;
         const title = pos.length > 1 && host?.first_name ? `Is ${host.first_name} bringing a guest?` : 'Bringing a guest?';
         const name = `bring-${g.id}`;
         const opt = (yes: boolean, label: string) =>
@@ -435,7 +443,7 @@ export class RsvpApp {
           h('h3', { class: 'nd-h3', id: labelId }, title),
           h('p', { class: 'nd-help' }, 'You’re welcome to bring a guest to the celebrations.'),
           h('div', { class: 'nd-pills', role: 'radiogroup', 'aria-labelledby': labelId },
-            opt(true, 'Yes, I’m bringing a guest'), opt(false, solo ? 'No, just me' : 'No, just us')),
+            opt(true, 'Yes'), opt(false, 'No')),
           region(() => s.bringing.get(g.id)
             ? [plusOneFields(g.id), h('p', { class: 'nd-help nd-bring-next' }, 'Then let us know below which events they’ll join.')]
             : []),
@@ -447,7 +455,7 @@ export class RsvpApp {
       h('div', { class: 'nd-form' },
         h('div', { class: 'nd-card nd-intro' },
           h('p', { class: 'nd-eyebrow' }, s.data.settings.couple_names),
-          this.heading(`Welcome, ${s.data.party.label}`),
+          this.heading(`Welcome, ${greeting(s)}`),
           h('p', { class: 'nd-muted' },
             hasResponded ? 'We have your RSVP. Feel free to make changes below.' : 'We can’t wait to celebrate with you. Please let us know who can make it to each event.',
             deadline ? ` Kindly respond by ${formatDate(deadline, tz)}.` : '',
