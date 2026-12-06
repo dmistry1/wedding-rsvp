@@ -62,12 +62,12 @@ export function Guests() {
         <div className="row">
           <button className="btn" onClick={() => setModal('import')}>Import CSV</button>
           <button className="btn" onClick={() => exportCsv(data)}>Export CSV</button>
-          <button className="btn btn-primary" onClick={() => setModal('add')}>Add party</button>
+          <button className="btn btn-primary" onClick={() => setModal('add')}>Add family</button>
         </div>
       </div>
 
       <div className="tabs" role="tablist">
-        <button role="tab" aria-selected={view === 'all'} onClick={() => setView('all')}>All parties</button>
+        <button role="tab" aria-selected={view === 'all'} onClick={() => setView('all')}>All families</button>
         <button role="tab" aria-selected={view === 'followup'} onClick={() => setView('followup')}>Follow-up (not responded)</button>
       </div>
 
@@ -93,7 +93,7 @@ export function Guests() {
           <option value="activity">Sort: recent activity</option><option value="attending">Sort: # attending</option>
         </select>
       </div>
-      <p className="muted small">{rows.length} parties · {guestCount} guests</p>
+      <p className="muted small">{rows.length} {rows.length === 1 ? 'family' : 'families'} · {guestCount} guests</p>
 
       {view === 'followup' ? (
         <FollowUp parties={rows.map((r) => r.p)} statuses={new Map(rows.map((r) => [r.p.id, r.st]))} />
@@ -101,14 +101,14 @@ export function Guests() {
         <div className="table-wrap card flush">
           <table className="table parties">
             <thead>
-              <tr><th aria-label="Expand" /><th>Party</th><th className="hide-sm">Side</th><th className="num hide-sm">Guests</th><th>Status</th><th className="num hide-sm">Attending</th><th className="hide-sm">Last activity</th></tr>
+              <tr><th aria-label="Expand" /><th>Family</th><th className="hide-sm">Side</th><th className="num hide-sm">Guests</th><th>Status</th><th className="num hide-sm">Attending</th><th className="hide-sm">Last activity</th></tr>
             </thead>
             <tbody>
               {rows.map(({ p, st, attending }) => (
                 <PartyRowView key={p.id} party={p} status={st} attending={attending} open={open === p.id}
                   onToggle={() => setOpen(open === p.id ? null : p.id)} data={data} reload={reload} />
               ))}
-              {rows.length === 0 && <tr><td colSpan={7} className="muted center">No parties match.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={7} className="muted center">No families match.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -150,51 +150,61 @@ function PartyRowView({ party: p, status, attending, open, onToggle, data, reloa
   );
 }
 
-// ---- party detail ---------------------------------------------------------------
+// ---- family detail ---------------------------------------------------------------
 
 function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: GuestList; reload: () => Promise<void> }) {
   const act = useAction();
   const { ask, dialog } = useConfirm();
-  const [form, setForm] = useState({ label: p.label, side: p.side, tags: p.tags.join(', '), confirmation_email: p.confirmation_email ?? '', notes: p.notes ?? '' });
-  const dirty = form.label !== p.label || form.side !== p.side || form.tags !== p.tags.join(', ') || form.confirmation_email !== (p.confirmation_email ?? '') || form.notes !== (p.notes ?? '');
+  const [form, setForm] = useState({ side: p.side, tags: p.tags.join(', '), confirmation_email: p.confirmation_email ?? '', notes: p.notes ?? '' });
+  const dirty = form.side !== p.side || form.tags !== p.tags.join(', ') || form.confirmation_email !== (p.confirmation_email ?? '') || form.notes !== (p.notes ?? '');
 
   const saveParty = async (e: FormEvent) => {
     e.preventDefault();
     const ok = await act(() => must(supabase.from('parties').update({
-      label: form.label.trim(), side: form.side,
+      side: form.side,
       tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
       confirmation_email: form.confirmation_email.trim().toLowerCase() || null, notes: form.notes.trim() || null,
-    }).eq('id', p.id)), 'Party saved');
+    }).eq('id', p.id)), 'Saved');
     if (ok) await reload();
   };
 
   const deleteParty = async () => {
     const responded = p.guests.some((g) => g.invitations.some((i) => i.status));
-    if (!(await ask(`Delete ${p.label}?`, <p>This deletes {p.guests.length} guests{responded ? ', their RSVPs and answers' : ''}. This can’t be undone.</p>, 'Delete party', true))) return;
-    if (await act(() => must(supabase.from('parties').delete().eq('id', p.id)), 'Party deleted')) await reload();
+    if (!(await ask(`Delete ${p.label}?`, <p>This deletes {p.guests.length} guests{responded ? ', their RSVPs and answers' : ''}. This can’t be undone.</p>, 'Delete family', true))) return;
+    if (await act(() => must(supabase.from('parties').delete().eq('id', p.id)), 'Family deleted')) await reload();
   };
 
-  const addGuest = async () => {
+  // Add a person by name (defaults to the family's surname).
+  const surname = commonSurname(p.guests);
+  const [nf, setNf] = useState<{ first: string; last: string | null }>({ first: '', last: null });   // null = family surname
+  const addGuest = async (e: FormEvent) => {
+    e.preventDefault();
     const sort = Math.max(0, ...p.guests.map((g) => g.sort_order)) + 10;
-    if (await act(() => must(supabase.from('guests').insert({ party_id: p.id, first_name: 'New', last_name: 'Guest', sort_order: sort })), 'Guest added')) await reload();
+    const ok = await act(async () => {
+      const g = await must(supabase.from('guests').insert({ party_id: p.id, first_name: nf.first.trim(), last_name: (nf.last ?? surname).trim() || null, sort_order: sort }).select('id').single()) as { id: string };
+      // Invite them to whatever the family is already invited to.
+      const evs = [...new Set(p.guests.filter((x) => !x.is_plus_one).flatMap((x) => x.invitations.map((i) => i.event_id)))];
+      if (evs.length) await must(supabase.from('invitations').upsert(evs.map((event_id) => ({ guest_id: g.id, event_id })), { onConflict: 'guest_id,event_id', ignoreDuplicates: true }));
+    }, `${nf.first.trim()} added`);
+    if (ok) { setNf({ first: '', last: null }); await reload(); }
   };
 
   return (
     <div className="party-detail stack">
       {dialog}
+      <p className="muted small">The family name (“{p.label}”) is set automatically from the guests below.</p>
       <form className="party-form" onSubmit={saveParty}>
-        <label className="field"><span>Party name</span><input required value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} /></label>
         <label className="field"><span>Side</span>
           <select value={form.side} onChange={(e) => setForm({ ...form, side: e.target.value as Side })}>
             <option value="bride">Bride</option><option value="groom">Groom</option><option value="both">Both</option>
           </select>
         </label>
         <label className="field"><span>Tags (comma separated)</span><input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} /></label>
-        <label className="field"><span>Confirmation email (optional override)</span><input type="email" value={form.confirmation_email} onChange={(e) => setForm({ ...form, confirmation_email: e.target.value })} /></label>
+        <label className="field"><span>Family email (optional, used instead of guests’ emails)</span><input type="email" value={form.confirmation_email} onChange={(e) => setForm({ ...form, confirmation_email: e.target.value })} /></label>
         <label className="field span-2"><span>Notes (admins only)</span><textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         <div className="row span-2">
-          <button className="btn btn-primary btn-sm" disabled={!dirty}>Save party</button>
-          <button type="button" className="btn btn-sm btn-danger-outline" onClick={deleteParty}>Delete party</button>
+          <button className="btn btn-primary btn-sm" disabled={!dirty}>Save details</button>
+          <button type="button" className="btn btn-sm btn-danger-outline" onClick={deleteParty}>Delete family</button>
           <span className="muted small">{p.external_key && <>Import key: <code>{p.external_key}</code> · </>}Created {fmtDateTime(p.created_at, 'UTC')} UTC</span>
         </div>
       </form>
@@ -208,7 +218,11 @@ function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: GuestL
           </tbody>
         </table>
       </div>
-      <div><button className="btn btn-sm" onClick={addGuest}>+ Add guest</button></div>
+      <form className="add-person" onSubmit={addGuest}>
+        <label className="field"><span>First name</span><input required value={nf.first} onChange={(e) => setNf({ ...nf, first: e.target.value })} /></label>
+        <label className="field"><span>Last name</span><input value={nf.last ?? surname} onChange={(e) => setNf({ ...nf, last: e.target.value })} /></label>
+        <button className="btn btn-sm">+ Add person</button>
+      </form>
 
       <h3>Invitations & RSVPs</h3>
       <InvitationGrid party={p} events={data.events} reload={reload} />
@@ -396,7 +410,7 @@ function FollowUp({ parties, statuses }: { parties: PartyRow[]; statuses: Map<st
       <div className="row">
         <CopyButton text={allEmails.join(', ')} label={`Copy ${allEmails.length} emails`} />
         <CopyButton text={allPhones.join('\n')} label={`Copy ${allPhones.length} phone numbers`} />
-        <button className="btn btn-sm" onClick={() => download('follow-up.csv', toCsv(['Party', 'Status', 'Guests', 'Emails', 'Phones'],
+        <button className="btn btn-sm" onClick={() => download('follow-up.csv', toCsv(['Family', 'Status', 'Guests', 'Emails', 'Phones'],
           parties.map((p) => [p.label, statuses.get(p.id), p.guests.map((g) => guestName(g, p)).join('; '), contacts(p).emails.join('; '), contacts(p).phones.join('; ')])))}>
           Export CSV
         </button>
@@ -404,7 +418,7 @@ function FollowUp({ parties, statuses }: { parties: PartyRow[]; statuses: Map<st
       </div>
       <div className="table-wrap card flush">
         <table className="table">
-          <thead><tr><th>Party</th><th>Status</th><th>Emails</th><th>Phones</th><th /></tr></thead>
+          <thead><tr><th>Family</th><th>Status</th><th>Emails</th><th>Phones</th><th /></tr></thead>
           <tbody>
             {parties.map((p) => {
               const c = contacts(p);
@@ -429,37 +443,73 @@ function FollowUp({ parties, statuses }: { parties: PartyRow[]; statuses: Map<st
 
 // ---- add party ----------------------------------------------------------------------
 
+function commonSurname(guests: { last_name: string | null; is_plus_one: boolean }[]): string {
+  const counts = new Map<string, number>();
+  for (const g of guests) if (!g.is_plus_one && g.last_name?.trim()) counts.set(g.last_name.trim(), (counts.get(g.last_name.trim()) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+}
+
+/** The name the family will get (mirrors private.family_name in the DB). */
+export function familyName(people: { first: string; last: string }[]): string {
+  const ps = people.map((p) => ({ f: p.first.trim(), l: p.last.trim() })).filter((p) => p.f);
+  if (ps.length === 0) return '';
+  if (ps.length === 1) return `${ps[0].f} ${ps[0].l}`.trim();
+  if (ps.length === 2) return ps[0].l === ps[1].l ? `${ps[0].f} & ${ps[1].f} ${ps[0].l}`.trim() : `${ps[0].f} ${ps[0].l}`.trim() + ' & ' + `${ps[1].f} ${ps[1].l}`.trim();
+  const top = commonSurname(ps.map((p) => ({ last_name: p.l, is_plus_one: false })));
+  return top ? `${top} Family` : ps.map((p) => p.f).join(', ');
+}
+
 function AddParty({ onClose, onAdded, events }: { onClose: () => void; onAdded: (id: string) => void; events: EventRow[] }) {
   const act = useAction();
-  const [label, setLabel] = useState('');
   const [side, setSide] = useState<Side>('both');
-  const [first, setFirst] = useState('');
-  const [last, setLast] = useState('');
+  const [people, setPeople] = useState([{ first: '', last: '' }]);
   const [email, setEmail] = useState('');
   const [invite, setInvite] = useState<Set<string>>(new Set(events.filter((e) => e.is_active).map((e) => e.id)));
+  const setPerson = (i: number, k: 'first' | 'last', v: string) => setPeople(people.map((p, j) => {
+    if (j === i) return { ...p, [k]: v };
+    // Typing the first person's surname fills it in for others who haven't got one yet.
+    if (i === 0 && k === 'last' && (p.last === '' || p.last === people[0].last)) return { ...p, last: v };
+    return p;
+  }));
+  const named = people.filter((p) => p.first.trim());
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     let id = '';
     const ok = await act(async () => {
-      const party = await must(supabase.from('parties').insert({ label: label.trim() || `${first} ${last}`.trim(), side }).select('id').single()) as { id: string };
+      const party = await must(supabase.from('parties').insert({ label: familyName(named), side, confirmation_email: email.trim().toLowerCase() || null }).select('id').single()) as { id: string };
       id = party.id;
-      const guest = await must(supabase.from('guests').insert({ party_id: id, first_name: first.trim(), last_name: last.trim() || null, email: email.trim().toLowerCase() || null }).select('id').single()) as { id: string };
-      if (invite.size) await must(supabase.from('invitations').insert([...invite].map((event_id) => ({ guest_id: guest.id, event_id }))));
-    }, 'Party added');
+      const guests = await must(supabase.from('guests').insert(named.map((p, i) => ({
+        party_id: id, first_name: p.first.trim(), last_name: p.last.trim() || null, sort_order: (i + 1) * 10,
+      }))).select('id')) as { id: string }[];
+      if (invite.size) {
+        await must(supabase.from('invitations').upsert(guests.flatMap((g) => [...invite].map((event_id) => ({ guest_id: g.id, event_id }))),
+          { onConflict: 'guest_id,event_id', ignoreDuplicates: true }));
+      }
+    }, `${familyName(named)} added`);
     if (ok) onAdded(id);
   };
   return (
-    <Modal title="Add party" onClose={onClose}>
+    <Modal title="Add family" onClose={onClose}>
       <form className="stack" onSubmit={submit}>
-        <label className="field"><span>Party name</span><input value={label} placeholder="e.g. The Shah Family" onChange={(e) => setLabel(e.target.value)} /></label>
+        <fieldset className="field"><legend>Who’s in this family?</legend>
+          <div className="stack-sm">
+            {people.map((p, i) => (
+              <div className="person-row" key={i}>
+                <input required={i === 0} aria-label={`Person ${i + 1} first name`} placeholder="First name" value={p.first} onChange={(e) => setPerson(i, 'first', e.target.value)} />
+                <input aria-label={`Person ${i + 1} last name`} placeholder="Last name" value={p.last} onChange={(e) => setPerson(i, 'last', e.target.value)} />
+                {people.length > 1
+                  ? <button type="button" className="btn-icon danger" aria-label={`Remove person ${i + 1}`} onClick={() => setPeople(people.filter((_, j) => j !== i))}>✕</button>
+                  : <span aria-hidden="true" />}
+              </div>
+            ))}
+          </div>
+          <div><button type="button" className="btn btn-sm" onClick={() => setPeople([...people, { first: '', last: people[0].last }])}>+ Add another person</button></div>
+        </fieldset>
+        {named.length > 0 && <p className="muted small">Will appear as <strong>{familyName(named)}</strong>. They can also bring one guest.</p>}
         <label className="field"><span>Side</span>
           <select value={side} onChange={(e) => setSide(e.target.value as Side)}><option value="bride">Bride</option><option value="groom">Groom</option><option value="both">Both</option></select>
         </label>
-        <div className="grid-2">
-          <label className="field"><span>First guest: first name</span><input required value={first} onChange={(e) => setFirst(e.target.value)} /></label>
-          <label className="field"><span>Last name</span><input value={last} onChange={(e) => setLast(e.target.value)} /></label>
-        </div>
-        <label className="field"><span>Email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+        <label className="field"><span>Email (optional — they’ll be asked for it when they RSVP)</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         <fieldset className="field"><legend>Invite to</legend>
           <div className="checks">
             {events.map((ev) => (
@@ -469,8 +519,7 @@ function AddParty({ onClose, onAdded, events }: { onClose: () => void; onAdded: 
             ))}
           </div>
         </fieldset>
-        <p className="muted small">Add more guests and plus-ones after creating the party.</p>
-        <div className="row-end"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary">Add party</button></div>
+        <div className="row-end"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary">Add family</button></div>
       </form>
     </Modal>
   );

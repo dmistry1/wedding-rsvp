@@ -655,6 +655,26 @@ begin
 end;
 $$;
 
+-- 15. Families are named from their guests (migration 0009).
+reset role;
+do $$
+declare pid uuid; g uuid;
+begin
+  insert into public.parties (label) values ('typed name') returning id into pid;
+  insert into public.guests (party_id, first_name, last_name, sort_order) values (pid, 'Deep', 'Mistry', 10) returning id into g;
+  if (select label from public.parties where id = pid) <> 'Deep Mistry' then raise exception 'FAIL: 1 person -> %', (select label from public.parties where id = pid); end if;
+  insert into public.guests (party_id, first_name, last_name, sort_order) values (pid, 'Nikhita', 'Mistry', 20);
+  if (select label from public.parties where id = pid) <> 'Deep & Nikhita Mistry' then raise exception 'FAIL: 2 same -> %', (select label from public.parties where id = pid); end if;
+  update public.guests set last_name = 'Shah' where party_id = pid and first_name = 'Nikhita';
+  if (select label from public.parties where id = pid) <> 'Deep Mistry & Nikhita Shah' then raise exception 'FAIL: 2 diff -> %', (select label from public.parties where id = pid); end if;
+  insert into public.guests (party_id, first_name, last_name, sort_order) values (pid, 'Ashish', 'Mistry', 30);
+  if (select label from public.parties where id = pid) <> 'Mistry Family' then raise exception 'FAIL: 3+ -> %', (select label from public.parties where id = pid); end if;
+  delete from public.guests where party_id = pid and first_name in ('Ashish', 'Nikhita');
+  if (select label from public.parties where id = pid) <> 'Deep Mistry' then raise exception 'FAIL: after delete -> %', (select label from public.parties where id = pid); end if;
+  raise notice 'PASS 15: family names follow their guests';
+end;
+$$;
+
 reset role;
 \echo 'ALL TESTS PASSED'
 rollback;

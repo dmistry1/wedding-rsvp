@@ -194,9 +194,9 @@ function Compose({ data, reload, onQueued, perDay }: { data: Data; reload: () =>
     const ok = await ask(
       `Send to ${uniqueAddresses} ${uniqueAddresses === 1 ? 'address' : 'addresses'}?`,
       <>
-        <p>“{renderBulk({ subject, body }, mergeContext(withEmail[0], list, settings)).subject}” to {withEmail.length} parties ({AUDIENCE_LABEL[aud.status].toLowerCase()}).</p>
+        <p>“{renderBulk({ subject, body }, mergeContext(withEmail[0], list, settings)).subject}” to {withEmail.length} families ({AUDIENCE_LABEL[aud.status].toLowerCase()}).</p>
         {days > 1 && <p>With the free email plan’s limit this goes out over about <strong>{days} days</strong> ({perDay}/day, keeping room for RSVP confirmations).</p>}
-        {noEmail.length > 0 && <p className="muted">{noEmail.length} matching parties have no email and will be skipped.</p>}
+        {noEmail.length > 0 && <p className="muted">{noEmail.length} matching families have no email and will be skipped.</p>}
       </>,
       'Queue emails',
     );
@@ -234,7 +234,7 @@ function Compose({ data, reload, onQueued, perDay }: { data: Data; reload: () =>
             </select></label>
         </div>
         <p aria-live="polite">
-          <strong>{withEmail.length}</strong> {withEmail.length === 1 ? 'party' : 'parties'} will get this
+          <strong>{withEmail.length}</strong> {withEmail.length === 1 ? 'family' : 'families'} will get this
           {uniqueAddresses !== withEmail.length && ` (${uniqueAddresses} unique addresses)`}.
           {noEmail.length > 0 && (
             <details className="inline-details"><summary>{noEmail.length} without an email</summary>
@@ -272,7 +272,7 @@ function Compose({ data, reload, onQueued, perDay }: { data: Data; reload: () =>
               <div className="preview-subject"><span className="muted">Subject:</span> {preview.subject}</div>
               <iframe className="email-preview" title="Email preview" sandbox="" srcDoc={preview.html} />
             </>
-          ) : <p className="muted">No parties match.</p>}
+          ) : <p className="muted">No families match.</p>}
         </section>
       </div>
 
@@ -349,7 +349,7 @@ function ConfirmationTemplate({ data, reload }: { data: Data; reload: () => Prom
     <div className="grid-2">
       <form className="card stack" onSubmit={save}>
         <h2>Confirmation email</h2>
-        <p className="muted">Sent automatically after a guest submits or updates their RSVP, if their party has an email.
+        <p className="muted">Sent automatically after a guest submits or updates their RSVP, if their family has an email.
           It always shows their latest answers. Several quick edits produce one email.</p>
         <label className="check"><input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> Send confirmation emails</label>
         <label className="field"><span>Subject</span><input required value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></label>

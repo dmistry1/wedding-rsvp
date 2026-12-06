@@ -9,7 +9,7 @@ test('mobile layout fits the screen', async ({ page }) => {
 
   await page.getByLabel('Enter your first and last name').fill('Sanjay Mehta');
   await page.getByRole('button', { name: 'Find my invitation' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome, The Mehta Family' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome, Mehta Family' })).toBeVisible();
 
   // No horizontal scrolling on a phone.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

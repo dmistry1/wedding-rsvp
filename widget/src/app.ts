@@ -564,7 +564,7 @@ export class RsvpApp {
     this.show(
       h('div', { class: 'nd-card' },
         h('p', { class: 'nd-eyebrow' }, s.data.settings.couple_names),
-        this.heading(`Hi, ${s.data.party.label}`),
+        this.heading(`Hi, ${greeting(s)}`),
         h('p', null, 'RSVPs are now closed.'),
         s.data.responses.length ? this.summary() : h('p', { class: 'nd-muted' }, 'We don’t have a response from you on file.'),
         this.contactLine('Need to make a change? Email us at '),

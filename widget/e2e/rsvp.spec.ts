@@ -59,7 +59,7 @@ test('two matches show an "Is this you?" picker', async ({ page }) => {
   await expect(page.getByText('Is this you?')).toBeVisible();
   const cards = page.getByRole('button', { name: /This is me/ });
   await expect(cards).toHaveCount(2);
-  await page.getByRole('button', { name: /Priya Shah \(Chicago\)/ }).click();
+  await page.getByRole('button', { name: /Groom's side/ }).click();
   await expect(page.getByRole('heading', { name: 'Welcome, Priya' })).toBeVisible();
 });
 
@@ -182,7 +182,7 @@ test('party with no email can add one', async ({ page }) => {
 test('deep link from email opens the party directly', async ({ page }) => {
   const [{ id }] = await sql<{ id: string }>(`select id from parties where external_key = 'seed-mehta'`);
   await page.goto(`/#rsvp=${id}`);
-  await expect(page.getByRole('heading', { name: 'Welcome, The Mehta Family' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome, Mehta Family' })).toBeVisible();
   await expect(events(page)).toHaveCount(7);
 });
 
@@ -192,7 +192,7 @@ test('read-only when RSVPs are closed', async ({ page }) => {
     await page.reload();
     await expect(page.getByText('RSVPs are now closed. You can still look up your response.')).toBeVisible();
     await search(page, 'Raj Patel');
-    await expect(page.getByRole('heading', { name: 'Hi, Raj & Anjali Patel' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Hi, Patel Family' })).toBeVisible();
     await expect(page.getByText('Attending').first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Review RSVP' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'rsvp@example.com' })).toBeVisible();
@@ -304,9 +304,9 @@ test('"Everyone’s attending" is a centred button that marks the whole party', 
 test('"No" hides the plus-one and declines them everywhere', async ({ page }) => {
   // Earlier tests share the DB; start this party from scratch.
   await sql(`delete from responses r using invitations i, guests g, parties p where r.invitation_id = i.id and i.guest_id = g.id
-    and g.party_id = p.id and p.label = 'Rajesh Patel & Guest'`);
+    and g.party_id = p.id and p.label = 'Rajesh Patel'`);
   await sql(`update guests g set first_name = null, last_name = null from parties p where g.party_id = p.id
-    and p.label = 'Rajesh Patel & Guest' and g.is_plus_one`);
+    and p.label = 'Rajesh Patel' and g.is_plus_one`);
   await search(page, 'Rajesh Patel');
   const group = page.getByRole('radiogroup', { name: 'Bringing a guest?' });
   await group.getByText('Yes', { exact: true }).click();
@@ -322,7 +322,7 @@ test('"No" hides the plus-one and declines them everywhere', async ({ page }) =>
   await page.getByRole('button', { name: 'Submit RSVP' }).click();
   await expect(page.getByRole('heading', { name: /Thank you/ })).toBeVisible();
   const rows = await sql(`select g.is_plus_one, r.status from responses r join invitations i on i.id = r.invitation_id
-    join guests g on g.id = i.guest_id join parties p on p.id = g.party_id where p.label = 'Rajesh Patel & Guest' and g.is_plus_one`);
+    join guests g on g.id = i.guest_id join parties p on p.id = g.party_id where p.label = 'Rajesh Patel' and g.is_plus_one`);
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.every((r) => r.status === 'declined')).toBe(true);
 });

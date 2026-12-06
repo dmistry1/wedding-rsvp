@@ -76,6 +76,10 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--primary)
 .field > span, .field > legend { font-size: 13px; font-weight: 600; color: var(--muted); }
 .check { display: flex; align-items: center; gap: 8px; }
 .checks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.stack-sm { display: grid; gap: 8px; }
+.person-row { display: grid; grid-template-columns: 1fr 1fr 36px; gap: 8px; align-items: center; }
+.add-person { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.add-person .field { flex: 1 1 160px; }
 .form-grid, .party-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .btn {
   font: inherit; font-weight: 500; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
@@ -270,6 +274,8 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--primary)
   .detail-row > td { padding: 4px 10px 20px !important; }
   .grid-2 { grid-template-columns: 1fr; }
   .form-grid, .party-form { grid-template-columns: 1fr; }
+  .person-row { grid-template-columns: 1fr 1fr 44px; }
+  .add-person .btn { width: 100%; }
   .feed li { flex-direction: column; gap: 2px; }
   .admin-list li { gap: 8px; }
   .admin-list li span { overflow-wrap: anywhere; }

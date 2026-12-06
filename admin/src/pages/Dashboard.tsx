@@ -35,9 +35,9 @@ export function Dashboard() {
       {!data.settings.rsvp_open && <div className="banner">RSVPs are currently <strong>closed</strong> (Settings).</div>}
 
       <section className="kpis" aria-label="Summary">
-        <Kpi label="Invited guests" value={g.invited} sub={`${data.parties.invited} parties`} />
+        <Kpi label="Invited guests" value={g.invited} sub={`${data.parties.invited} families`} />
         <Kpi label="Responded" value={g.responded} sub={`${pct(g.responded, g.invited)}% · ${g.partial} partial`} />
-        <Kpi label="Pending" value={g.pending + g.partial} sub={`${data.parties.pending + data.parties.partial} parties to chase`} warn />
+        <Kpi label="Pending" value={g.pending + g.partial} sub={`${data.parties.pending + data.parties.partial} families to chase`} warn />
         <Kpi label="Attending" value={g.attending} sub={`${g.attending_adults} adults · ${g.attending_kids} kids`} good />
         <Kpi label="Declined all" value={g.declined_all} />
         <Kpi label="Days to deadline" value={daysLeft === null ? '—' : Math.max(daysLeft, 0)}
@@ -218,7 +218,7 @@ function Trend({ data }: { data: DashboardData }) {
       data: {
         labels: data.trend.map((d) => new Date(d.day + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })),
         datasets: [
-          { label: 'Parties responded (total)', data: cumulative, borderColor: COLORS.primary, backgroundColor: 'rgba(107,39,55,.08)', fill: true, tension: 0.25, yAxisID: 'y' },
+          { label: 'Families responded (total)', data: cumulative, borderColor: COLORS.primary, backgroundColor: 'rgba(107,39,55,.08)', fill: true, tension: 0.25, yAxisID: 'y' },
           { label: 'RSVP updates that day', data: data.trend.map((d) => d.activity), borderColor: COLORS.line2, borderDash: [4, 4], tension: 0.25, yAxisID: 'y' },
         ],
       },
@@ -230,7 +230,7 @@ function Trend({ data }: { data: DashboardData }) {
 }
 
 function describe(a: DashboardData['recent'][number], data: DashboardData): string {
-  const who = a.party_label ?? 'A party';
+  const who = a.party_label ?? 'A family';
   if (a.action === 'rsvp_submitted') return `${who} submitted their RSVP`;
   if (a.action === 'rsvp_updated') return `${who} updated their RSVP`;
   if (a.action === 'admin_edit') {

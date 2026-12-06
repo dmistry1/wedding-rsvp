@@ -44,7 +44,7 @@ test('admin RSVP override is saved and logged', async ({ page }) => {
   await signIn(page);
   await page.getByRole('link', { name: 'Guests' }).click();
   await page.getByLabel('Search').fill('rajesh');
-  await page.getByRole('button', { name: 'Rajesh Patel & Guest', exact: true }).click();
+  await page.getByRole('button', { name: 'Rajesh Patel', exact: true }).click();
   await page.getByLabel('Rajesh Patel RSVP for Ceremony').selectOption('attending');
   await expect(page.getByText('RSVP updated')).toBeVisible();
   const rows = await sql(`select r.status, r.source from responses r join invitations i on i.id = r.invitation_id
@@ -55,20 +55,26 @@ test('admin RSVP override is saved and logged', async ({ page }) => {
   await page.screenshot({ path: SHOTS + 'guests-expanded.png', fullPage: true });
 
   await page.getByRole('link', { name: 'Dashboard' }).click();
-  await expect(page.locator('.feed li').first()).toContainText('admin1@example.com set Rajesh Patel & Guest → attending (Ceremony)');
+  await expect(page.locator('.feed li').first()).toContainText('admin1@example.com set Rajesh Patel → attending (Ceremony)');
 });
 
 test('add a party, edit a guest, add a plus-one, invite all', async ({ page }) => {
   await signIn(page);
   await page.getByRole('link', { name: 'Guests' }).click();
-  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByRole('button', { name: 'Add family' }).click();
   const dlg = page.getByRole('dialog');
-  await dlg.getByLabel('Party name').fill('The Testers');
-  await dlg.getByLabel('First guest: first name').fill('Tara');
-  await dlg.getByLabel('Last name').fill('Tester');
+  await dlg.getByLabel('Person 1 first name').fill('Tara');
+  await dlg.getByLabel('Person 1 last name').fill('Tester');
+  await expect(dlg.getByText('Will appear as Tara Tester')).toBeVisible();
+  // A second person inherits the surname; the family name follows.
+  await dlg.getByRole('button', { name: '+ Add another person' }).click();
+  await expect(dlg.getByLabel('Person 2 last name')).toHaveValue('Tester');
+  await dlg.getByLabel('Person 2 first name').fill('Tom');
+  await expect(dlg.getByText('Will appear as Tara & Tom Tester')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Remove person 2' }).click();
   await dlg.getByLabel('Haldi').uncheck();
-  await dlg.getByRole('button', { name: 'Add party' }).click();
-  await expect(page.getByText('Party added')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Add family' }).click();
+  await expect(page.getByText('Tara Tester added')).toBeVisible();
 
   // The new party opens expanded.
   await page.getByLabel('Last name for Tara Tester').fill('Testerson');
@@ -82,6 +88,14 @@ test('add a party, edit a guest, add a plus-one, invite all', async ({ page }) =
   await page.locator('th').filter({ hasText: /^Haldi/ }).getByRole('button', { name: 'invite all' }).click();
   await expect(page.getByLabel('Guest of Tara invited to Haldi')).toBeChecked();
   await expect(page.getByLabel('Tara Testerson invited to Haldi')).toBeChecked();
+
+  // Adding people renames the family automatically.
+  await page.getByLabel('First name', { exact: true }).fill('Tim');
+  await page.getByRole('button', { name: '+ Add person' }).click();
+  await expect(page.getByText('Tim added')).toBeVisible();
+  await expect(page.getByLabel('Tim Testerson invited to Ceremony')).toBeChecked();
+  await expect(page.getByLabel('Tim Testerson invited to Haldi')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Tara & Tim Testerson', exact: true })).toBeVisible();
 });
 
 test('CSV import: preview, errors block, then import', async ({ page }) => {
@@ -111,7 +125,7 @@ test('CSV import: preview, errors block, then import', async ({ page }) => {
   await dlg.getByRole('button', { name: 'Import 2 rows' }).click();
   await expect(page.getByText('Imported 2 rows')).toBeVisible();
   await page.getByLabel('Search').fill('lopez');
-  await expect(page.getByRole('button', { name: 'The Lopez Family', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ana & Leo López', exact: true })).toBeVisible();
   const g = await sql<{ n: string }>(`select count(*) n from guests g join parties p on p.id = g.party_id where p.external_key = 'new-fam'`);
   expect(g[0].n).toBe('3');
 });
@@ -132,8 +146,8 @@ test('follow-up list shows only parties still to respond', async ({ page }) => {
   await signIn(page);
   await page.getByRole('link', { name: 'Guests' }).click();
   await page.getByRole('tab', { name: /Follow-up/ }).click();
-  await expect(page.getByRole('cell', { name: /Rajesh Patel & Guest/ })).toBeVisible();
-  await expect(page.getByRole('cell', { name: /The Shah Family/ })).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: /Rajesh Patel/ })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /Shah Family/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Copy \d+ emails/ })).toBeEnabled();
 });
 
@@ -232,7 +246,7 @@ test('email: setup, confirmation preview, campaign with daily budget', async ({ 
   await expect(conf.getByText('Namaste')).toBeVisible();
   await expect(conf.getByText(/^Dear /)).toHaveCount(0);
   await expect(conf.locator('strong', { hasText: 'Thank you.' })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Preview as' }).selectOption({ label: 'The Shah Family' });
+  await page.getByRole('combobox', { name: 'Preview as' }).selectOption({ label: 'Shah Family' });
   await expect(conf.getByText('Meal preference: Vegetarian').first()).toBeVisible();
   await page.screenshot({ path: SHOTS + 'email-confirmation.png', fullPage: true });
 
@@ -297,8 +311,8 @@ test.describe('phone layout', () => {
     await expect(page.getByRole('menu')).toHaveCount(0);
     // Opening a party keeps the page within the screen.
     await page.goto('/#/guests');
-    await page.getByRole('button', { name: 'Rajesh Patel & Guest', exact: true }).tap();
-    await expect(page.getByLabel('Party name')).toBeVisible();
+    await page.getByRole('button', { name: 'Rajesh Patel', exact: true }).tap();
+    await expect(page.getByLabel('Side', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 });

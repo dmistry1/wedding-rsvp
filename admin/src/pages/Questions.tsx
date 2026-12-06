@@ -11,7 +11,7 @@ const TYPE_LABEL: Record<QuestionType, string> = {
   yes_no: 'Yes / No', number: 'Number', date: 'Date',
 };
 const SCOPE_LABEL: Record<QuestionScope, string> = {
-  party: 'Once per party', guest: 'Each attending guest', guest_event: 'Each guest, per event they attend',
+  party: 'Once per family', guest: 'Each attending guest', guest_event: 'Each guest, per event they attend',
 };
 
 async function load() {
@@ -213,8 +213,8 @@ function QuestionEditor({ question, events, answerCount, nextOrder, onClose, onS
           <label className="field"><span>Only show if…</span>
             <select value={f.show_if} onChange={(e) => setF({ ...f, show_if: e.target.value as ShowIfChoice })}>
               <option value="">{f.scope === 'guest' ? 'Default (guest attends at least one event)' : 'Always'}</option>
-              <option value="any">{f.scope === 'party' ? 'Someone in the party' : 'The guest'} is attending at least one event</option>
-              <option value="none">{f.scope === 'party' ? 'Nobody in the party' : 'The guest'} is attending anything</option>
+              <option value="any">{f.scope === 'party' ? 'Someone in the family' : 'The guest'} is attending at least one event</option>
+              <option value="none">{f.scope === 'party' ? 'Nobody in the family' : 'The guest'} is attending anything</option>
               {events.map((ev) => <option key={ev.id} value={`event:${ev.id}`}>Attending {ev.name}</option>)}
             </select>
           </label>
