@@ -154,15 +154,15 @@ On the RSVP page: **Edit → add block → Code**. Set it to *HTML*, untick "Dis
 ```html
 <div id="nd-rsvp"></div>
 <script src="https://dmistry1.github.io/wedding-rsvp/widget/rsvp.js" defer></script>
-<link href="https://fonts.googleapis.com/css2?family=Pinyon+Script&display=swap" rel="stylesheet">
 <style>
-  /* Matches the Squarespace site: Almarai text, Pinyon Script titles,
+  /* Matches the Squarespace site: Almarai text, Cormorant Garamond titles
+     (both already loaded by the site),
      cream/taupe palette, deep-green accent. */
   #nd-rsvp {
     --nd-font-body: "Almarai", Arial, sans-serif;
     --nd-font-heading: "Almarai", Arial, sans-serif;
-    --nd-font-display: "Pinyon Script", cursive;
-    --nd-display-size: clamp(36px, 8vw, 56px);
+    --nd-font-display: "Cormorant Garamond", Georgia, serif;
+    --nd-display-size: clamp(40px, 9vw, 64px);
     --nd-color-display: #30231e;
     --nd-heading-weight: 700;
     --nd-heading-size: 22px;
