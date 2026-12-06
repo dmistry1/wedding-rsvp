@@ -1,0 +1,457 @@
+/* NIKHITA & DEEP | SQUARESPACE 7.1 | CUSTOM CSS  (Design → Custom CSS)
+   Fonts: Pinyon Script (hero + footer wordmark), Cormorant Garamond Medium
+   (section titles), Almarai (everything else).
+   Palette: ink #30231E, teal #284D47, brass #76552F (text) / #A88958 (decor),
+   cream #F6F3EC, sand #ECE4DA, divider #CDBAA0.
+   Uses Squarespace's native header, mobile menu and video layout. */
+
+@import url('https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cormorant+Garamond:wght@500&family=Pinyon+Script&display=swap');
+
+:root {
+  --wedding-ink: #30231E;
+  --wedding-text: #36302A;
+  --wedding-teal: #284D47;
+  --wedding-teal-dark: #1D3934;
+  --wedding-brass: #76552F;        /* brass for text: 5.6:1 on sand */
+  --wedding-brass-light: #A88958;  /* brass for lines, numbers, ticks */
+  --wedding-muted: #504B45;
+  --wedding-divider: #CDBAA0;
+  --wedding-cream: #F6F3EC;
+  --wedding-sand: #ECE4DA;
+  --wedding-radius: 18px;
+}
+
+html { scroll-behavior: smooth; scroll-padding-top: 90px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+::selection { background: rgba(40, 77, 71, .18); }
+
+/* NAV: don't override .header position, z-index, pointer-events, background,
+   overflow, or Squarespace's mobile menu elements. */
+.header-title-logo img { max-height: 80px; width: auto; }
+
+
+/* ============ BUTTONS: one style everywhere ============
+   Same teal as the RSVP form, so "RSVP" and "Book your room" read as the
+   site's two main actions. */
+.sqs-block-button-element {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 2.25em !important;
+  background: var(--wedding-teal) !important;
+  border: 0 !important;
+  border-radius: var(--wedding-radius) !important;
+  color: #FFF !important;
+  font-family: "Almarai", Arial, sans-serif !important;
+  font-size: .875rem !important;
+  font-weight: 700 !important;
+  letter-spacing: .14em !important;
+  text-transform: uppercase !important;
+  white-space: nowrap;
+  transition: background-color .2s ease, transform .2s ease, box-shadow .2s ease;
+}
+@media (hover: hover) {
+  .sqs-block-button-element:hover {
+    background: var(--wedding-teal-dark) !important;
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(29, 57, 52, .22);
+    opacity: 1 !important;
+  }
+}
+.sqs-block-button-element:focus-visible {
+  outline: 2px solid var(--wedding-brass-light);
+  outline-offset: 3px;
+}
+/* Hero RSVP: a soft shadow keeps it readable over the moving video. */
+section[data-section-id="6adac78c31f74837cb8926b0"] .sqs-block-button-element {
+  min-width: 12rem;
+  box-shadow: 0 6px 22px rgba(27, 17, 12, .28);
+}
+
+
+/* ============ HERO ============
+   Keep native video positioning and fallback image. */
+#block-e37180510aa0b8846319 h1,
+section[data-section-id="6adac78c31f74837cb8926b0"] h1 {
+  font-family: "Pinyon Script", cursive !important;
+  font-size: clamp(4.75rem, 9.35vw, 8.75rem) !important;
+  font-weight: 400 !important;
+  font-style: normal;
+  letter-spacing: normal;
+  line-height: 1.2;
+  text-align: center;
+  text-transform: none;
+  color: #FFF !important;
+  text-shadow: 0 3px 18px rgba(27, 17, 12, .65);
+}
+#block-e37180510aa0b8846319 h1 .sqsrte-text-color--white { color: #FFF !important; }
+#block-yui_3_17_2_1_1792878765102_1631 h4 {
+  font-family: "Almarai", Arial, sans-serif !important;
+  font-weight: 700;
+  font-size: clamp(.8rem, 1.4vw, 1.05rem) !important;
+  color: #FFF5E8 !important;
+  line-height: 1.5;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  text-align: center;
+  text-shadow: 0 2px 12px rgba(34, 23, 17, .65);
+}
+@media (max-width: 767px) {
+  #block-e37180510aa0b8846319 h1,
+  section[data-section-id="6adac78c31f74837cb8926b0"] h1 {
+    font-size: clamp(3rem, 14vw, 4.75rem) !important;
+    /* the phone video is brighter: a stronger halo keeps the names legible */
+    text-shadow: 0 2px 6px rgba(27, 17, 12, .45), 0 4px 28px rgba(27, 17, 12, .7);
+  }
+  #block-yui_3_17_2_1_1792878765102_1631 h4 { letter-spacing: .06em; }
+}
+
+
+/* ============ SECTION TITLES: Cormorant Garamond Medium ============ */
+#block-1c9619e15c0ef7e10f5e h2,
+section#room-options .list-section-title p,
+#block-yui_3_17_2_1_1793671377380_3266 h3,
+section#events .list-section-title p,
+#block-e4ca9c6309b675ec9eff :is(h1, h2) {
+  font-family: "Cormorant Garamond", Georgia, serif !important;
+  font-size: clamp(2.75rem, 5.5vw, 4.75rem) !important;
+  font-weight: 500 !important;
+  font-style: normal;
+  line-height: 1.12;
+  letter-spacing: 0;
+  text-transform: none;
+  text-wrap: balance;
+  color: var(--wedding-ink) !important;
+}
+section#room-options .list-section-title,
+section#events .list-section-title { padding-bottom: clamp(1.5rem, 4vw, 2.75rem) !important; }
+
+/* Small brass rule under every section title (matches Travel Checklist) */
+#block-1c9619e15c0ef7e10f5e h2::after,
+section#room-options .list-section-title p::after,
+section#events .list-section-title p::after,
+#block-e4ca9c6309b675ec9eff :is(h1, h2)::after {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 1px;
+  margin: .45em auto 0;
+  background: var(--wedding-brass-light);
+}
+
+/* Photographs: one corner radius everywhere */
+.sqs-gallery img, .gallery-block img, .sqs-block-image img,
+section#room-options .list-item-media-inner,
+section#events .list-item-media-inner {
+  border-radius: var(--wedding-radius) !important;
+  overflow: hidden;
+}
+
+
+/* ============ TRAVEL & STAY ============ */
+/* "We're celebrating at" becomes a small eyebrow; the resort name leads. */
+#block-31bf0065b27510f2e80c p { margin: 0 0 .35rem; }
+#block-31bf0065b27510f2e80c p:nth-child(1) {
+  color: var(--wedding-brass) !important;
+  font-size: .8rem !important;
+  font-weight: 700;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+#block-31bf0065b27510f2e80c p:nth-child(2) {
+  color: var(--wedding-ink) !important;
+  font-family: "Cormorant Garamond", Georgia, serif !important;
+  font-size: clamp(1.75rem, 2.6vw, 2.25rem) !important;
+  font-weight: 500;
+  line-height: 1.2;
+  margin-bottom: .6rem;
+}
+#block-31bf0065b27510f2e80c p:nth-child(3) { color: var(--wedding-text); font-weight: 700; }
+#block-31bf0065b27510f2e80c p:nth-child(4) { color: var(--wedding-muted); }
+
+#block-yui_3_17_2_1_1795050555049_6017 p {
+  color: var(--wedding-muted);
+  font-size: .9rem;
+}
+
+/* Booking note */
+#block-2e03295647a419b4031a p {
+  max-width: 40ch;
+  margin-inline: auto;
+  color: var(--wedding-muted);
+  font-size: .95rem;
+  line-height: 1.6;
+}
+
+/* "Compare room options" link */
+#block-yui_3_17_2_1_1794968900493_3810 a {
+  font-family: "Almarai", Arial, sans-serif !important;
+  font-weight: 700;
+  color: var(--wedding-teal) !important;
+  text-decoration: underline !important;
+  text-decoration-color: var(--wedding-brass-light) !important;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+#block-yui_3_17_2_1_1794968900493_3810 a:hover { text-decoration-color: currentColor !important; }
+#block-yui_3_17_2_1_1794968900493_3810 a:focus-visible { outline: 2px solid var(--wedding-teal); outline-offset: 4px; }
+
+
+/* ============ ARRIVE / CHAT / QUESTIONS ============ */
+section[data-section-id="6add5f4c61896816b10df792"] .list-item-content__title,
+section#room-options .list-item-content__title {
+  font-family: "Almarai", Arial, sans-serif !important;
+  font-size: clamp(1.0625rem, 1.55vw, 1.375rem) !important;
+  font-weight: 700 !important;
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--wedding-teal) !important;
+}
+section[data-section-id="6add5f4c61896816b10df792"] .list-item-content__description p:first-child {
+  color: var(--wedding-ink);
+  font-weight: 700;
+}
+section[data-section-id="6add5f4c61896816b10df792"] .list-item-content__description p:empty { display: none; }
+section[data-section-id="6add5f4c61896816b10df792"] .list-item-content__description p { color: var(--wedding-muted); }
+section[data-section-id="6add5f4c61896816b10df792"] .list-item-content__description a {
+  color: var(--wedding-teal) !important;
+  font-weight: 700;
+  text-decoration-color: var(--wedding-brass-light) !important;
+  text-underline-offset: 4px;
+}
+/* thin dividers between the three columns on desktop */
+@media (min-width: 768px) {
+  section[data-section-id="6add5f4c61896816b10df792"] .list-item + .list-item {
+    border-left: 1px solid var(--wedding-divider);
+  }
+  section[data-section-id="6add5f4c61896816b10df792"] .list-item { padding-inline: 1.5rem !important; }
+}
+
+
+/* ============ CHOOSING YOUR ROOM ============ */
+section#room-options .list-item-content__description { margin-top: .75rem !important; }
+section#room-options .list-item-content__description p {
+  color: var(--wedding-muted);
+  line-height: 1.6;
+}
+/* Room names become a tidy list with brass markers */
+section#room-options .list-item-content__description p:has(> strong:only-child) {
+  position: relative;
+  margin: 0 !important;
+  padding: .55rem 0 .55rem 1.25rem;
+  border-top: 1px solid rgba(205, 186, 160, .6);
+  color: var(--wedding-text);
+  font-size: .95rem;
+}
+section#room-options .list-item-content__description p:has(> strong:only-child)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  background: var(--wedding-brass-light);
+  transform: translateY(-50%) rotate(45deg);
+}
+section#room-options .list-item-content__description p:first-child { margin-bottom: .9rem; }
+
+
+/* ============ TRAVEL CHECKLIST ============ */
+#block-yui_3_17_2_1_1793671377380_2983 h4 {
+  margin: 0;
+  color: var(--wedding-brass) !important;
+  font-family: "Almarai", Arial, sans-serif !important;
+  font-size: .75rem !important;
+  font-weight: 700 !important;
+  line-height: 1.4;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+#block-yui_3_17_2_1_1793671377380_3572 p {
+  max-width: 58ch;
+  margin: 0 auto;
+  color: var(--wedding-muted);
+  font-family: "Almarai", Arial, sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
+  text-align: center;
+}
+#block-yui_3_17_2_1_1793671377380_3572 p::before {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 1px;
+  margin: 0 auto 12px;
+  background: var(--wedding-brass-light);
+}
+
+
+/* ============ ACCORDIONS (checklist + FAQ share one base) ============ */
+:is(#block-yui_3_17_2_1_1793671377380_3969, #block-be35ab34022f2bbf710d) {
+  width: 100%;
+  margin-inline: auto;
+}
+#block-yui_3_17_2_1_1793671377380_3969 { max-width: 780px; counter-reset: step; }
+#block-be35ab34022f2bbf710d { max-width: 820px; }
+
+:is(#block-yui_3_17_2_1_1793671377380_3969, #block-be35ab34022f2bbf710d) .accordion-item {
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background-color .2s ease !important;
+}
+:is(#block-yui_3_17_2_1_1793671377380_3969, #block-be35ab34022f2bbf710d) .accordion-divider {
+  background-color: var(--wedding-divider) !important;
+}
+:is(#block-yui_3_17_2_1_1793671377380_3969, #block-be35ab34022f2bbf710d) .accordion-item__click-target {
+  padding: 18px 12px !important;
+}
+:is(#block-yui_3_17_2_1_1793671377380_3969, #block-be35ab34022f2bbf710d) .accordion-item__click-target:focus-visible {
+  outline: 2px solid var(--wedding-teal);
+  outline-offset: -3px;
+}
+:is(#block-yui_3_17_2_1_1793671377380_3969, #block-be35ab34022f2bbf710d) .accordion-item__title {
+  color: var(--wedding-teal) !important;
+  font-family: "Almarai", Arial, sans-serif !important;
+  font-size: clamp(1rem, 1.6vw, 1.2rem) !important;
+  font-weight: 700 !important;
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+:is(#block-yui_3_17_2_1_1793671377380_3969, #block-be35ab34022f2bbf710d) .accordion-item__description {
+  max-width: 68ch;
+  padding: 0 12px 20px !important;
+  color: var(--wedding-muted) !important;
+  font-family: "Almarai", Arial, sans-serif !important;
+}
+:is(#block-yui_3_17_2_1_1793671377380_3969, #block-be35ab34022f2bbf710d) .accordion-item__description p {
+  margin: 0 0 .65rem !important;
+  color: var(--wedding-muted) !important;
+  font-size: 1rem !important;
+  line-height: 1.7 !important;
+}
+:is(#block-yui_3_17_2_1_1793671377380_3969, #block-be35ab34022f2bbf710d) .accordion-item__description p:last-child { margin-bottom: 0 !important; }
+:is(#block-yui_3_17_2_1_1793671377380_3969, #block-be35ab34022f2bbf710d) .accordion-item__description a {
+  color: var(--wedding-teal) !important;
+  font-weight: 700 !important;
+  text-decoration: underline !important;
+  text-decoration-color: var(--wedding-brass-light) !important;
+  text-decoration-thickness: 1px !important;
+  text-underline-offset: 4px !important;
+}
+:is(#block-yui_3_17_2_1_1793671377380_3969, #block-be35ab34022f2bbf710d) .accordion-item__description a:hover {
+  text-decoration-color: currentColor !important;
+}
+@media (hover: hover) {
+  #block-yui_3_17_2_1_1793671377380_3969 .accordion-item:hover { background: rgba(255, 255, 255, .32) !important; }
+  #block-be35ab34022f2bbf710d .accordion-item:hover { background: rgba(168, 137, 88, .08) !important; }
+}
+
+/* Checklist only: numbered steps (automatic, any number of items) + ticks */
+#block-yui_3_17_2_1_1793671377380_3969 .accordion-item { counter-increment: step; }
+#block-yui_3_17_2_1_1793671377380_3969 .accordion-item__title::before {
+  content: counter(step, decimal-leading-zero);
+  display: inline-block;
+  margin-right: .9em;
+  color: var(--wedding-brass);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  vertical-align: middle;
+}
+#block-yui_3_17_2_1_1793671377380_3969 .accordion-item__description p {
+  position: relative;
+  padding-left: 30px !important;
+}
+#block-yui_3_17_2_1_1793671377380_3969 .accordion-item__description p::before {
+  content: "✓";
+  position: absolute;
+  left: 2px;
+  top: 0;
+  color: var(--wedding-brass-light);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+
+/* ============ ITINERARY ============ */
+section#events .user-items-list-simple {
+  gap: clamp(1.25rem, 3vw, 2.5rem) !important;
+  align-items: stretch !important;     /* cards in a row share one height */
+}
+section#events .list-item {
+  border-radius: var(--wedding-radius);
+  box-shadow: 0 1px 2px rgba(48, 35, 30, .06), 0 10px 30px rgba(48, 35, 30, .08);
+}
+section#events .list-item-content__title {
+  max-width: 100% !important;
+  color: var(--wedding-teal) !important;
+  font-family: "Almarai", Arial, sans-serif !important;
+  font-size: clamp(1.125rem, 1.7vw, 1.375rem) !important;
+  font-weight: 700 !important;
+  line-height: 1.3;
+  letter-spacing: normal;
+  text-transform: none;
+}
+section#events .list-item-content__description {
+  max-width: 100% !important;
+  margin-top: .5rem !important;
+  color: var(--wedding-muted);
+  font-family: "Almarai", Arial, sans-serif !important;
+  font-size: .95rem;
+  line-height: 1.6;
+}
+section#events .list-item-content__description p { margin: 0; }
+/* Date + time on one brass line: "SEPTEMBER 30, 2027 · 6:00 PM" */
+section#events .list-item-content__description p:nth-child(-n+2) {
+  display: inline;
+  color: var(--wedding-brass);
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+section#events .list-item-content__description p:nth-child(2)::before { content: "  ·  "; white-space: pre; }
+section#events .list-item-content__description p:nth-child(3) { margin-top: .85rem; }
+section#events .list-item-content__description p + p:not(:nth-child(2)) { margin-top: .85rem; }
+section#events .list-item-content__description strong { color: var(--wedding-ink); }
+@media (max-width: 767px) {
+  section#events .list-item { padding: 22px !important; }
+}
+
+
+/* ============ FAQ intro ============ */
+#block-e4ca9c6309b675ec9eff p {
+  margin: .5rem auto 0;
+  color: var(--wedding-muted);
+  font-family: "Almarai", Arial, sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+
+/* ============ FOOTER ============ */
+footer h3 {
+  font-family: "Pinyon Script", cursive !important;   /* same wordmark as the hero */
+  font-size: clamp(2.25rem, 4vw, 3rem) !important;
+  font-weight: 400 !important;
+  letter-spacing: normal !important;
+  color: var(--wedding-ink) !important;
+}
+footer p a {
+  display: inline-block;
+  padding: 10px 8px;                 /* 44px tap targets */
+  color: var(--wedding-teal) !important;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--wedding-brass-light);
+  text-underline-offset: 5px;
+}
+footer p a:hover { text-decoration-color: currentColor; }
+footer p:last-child { color: var(--wedding-muted); }
