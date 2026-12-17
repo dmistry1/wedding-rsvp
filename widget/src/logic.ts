@@ -9,7 +9,6 @@ export interface FormState {
   answers: Map<string, AnswerValue>;                      // answerKey()
   names: Map<string, { first: string; last: string }>;    // plus-one names
   bringing: Map<string, boolean>;                         // plus-one id -> "bringing a guest?" (unset = not answered)
-  email: string;
   phone: string;                                          // as typed (national or +international)
   country: string;                                        // dialling code, e.g. '+1', or '' = typed with +
 }
@@ -32,7 +31,7 @@ export function initState(data: PartyData): FormState {
     const mine = data.responses.filter((r) => r.guest_id === g.id);
     if (mine.length) bringing.set(g.id, mine.some((r) => r.status === 'attending') || !!g.first_name);
   }
-  return { data, statuses, answers, names, bringing, email: '', phone: '', country: '+1' };
+  return { data, statuses, answers, names, bringing, phone: '', country: '+1' };
 }
 
 // ---- Plus-ones ("Bringing a guest?") ------------------------------------------
@@ -148,11 +147,8 @@ export const fieldId = {
     `nd-q-${qid}-${guestId ?? 'p'}-${eventId ?? 'x'}`,
   plusOne: (guestId: string) => `nd-po-${guestId}`,
   bringing: (guestId: string) => `nd-bring-${guestId}`,
-  email: 'nd-email',
   phone: 'nd-phone',
 };
-
-export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export function validate(s: FormState): FormError[] {
   const errors: FormError[] = [];
@@ -186,9 +182,6 @@ export function validate(s: FormState): FormError[] {
     if (!s.phone.trim()) errors.push({ message: 'Please add your phone number', target: fieldId.phone });
     else if (!fullPhone(s)) errors.push({ message: 'That phone number doesn’t look right. Please include the area code.', target: fieldId.phone });
   }
-  if (s.email.trim() && !EMAIL_RE.test(s.email.trim())) {
-    errors.push({ message: 'That email address doesn’t look right', target: fieldId.email });
-  }
   return errors;
 }
 
@@ -213,9 +206,8 @@ export function buildPayload(s: FormState) {
     const v = s.answers.get(answerKey(q.id, guestId, eventId));
     return { question_id: q.id, guest_id: guestId, event_id: eventId, value: isEmpty(v) ? null : v ?? null };
   });
-  const email = s.email.trim();
   const phone = s.data.party.has_phone ? null : fullPhone(s);
-  return { responses, guests, answers, ...(email ? { email } : {}), ...(phone ? { phone } : {}) };
+  return { responses, guests, answers, ...(phone ? { phone } : {}) };
 }
 
 /** Events at least one person in the party is attending (for the calendar). */

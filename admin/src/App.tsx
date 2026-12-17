@@ -6,14 +6,12 @@ import { Guests } from './pages/Guests';
 import { Events } from './pages/Events';
 import { Questions } from './pages/Questions';
 import { SettingsPage } from './pages/Settings';
-import { EmailPage } from './pages/Email';
 
 const ROUTES = {
   dashboard: { label: 'Dashboard', el: () => <Dashboard /> },
   guests: { label: 'Guests', el: () => <Guests /> },
   events: { label: 'Events', el: () => <Events /> },
   questions: { label: 'Questions', el: () => <Questions /> },
-  email: { label: 'Email', el: () => <EmailPage /> },
   settings: { label: 'Settings', el: () => <SettingsPage /> },
 } as const;
 type Route = keyof typeof ROUTES;
@@ -164,7 +162,6 @@ const ICONS: Record<string, string> = {
   dashboard: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z',
   guests: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
   events: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2',
-  email: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M22 6l-10 7L2 6',
   questions: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
@@ -178,8 +175,8 @@ function Icon({ name }: { name: string }) {
 }
 
 // Phones: bottom tab bar with at most 5 items (four main pages + More).
-const TAB_BAR: Route[] = ['dashboard', 'guests', 'events', 'email'];
-const MORE: Route[] = ['questions', 'settings'];
+const TAB_BAR: Route[] = ['dashboard', 'guests', 'events', 'questions'];
+const MORE: Route[] = ['settings'];
 
 function Shell({ email, onSignOut }: { email: string; onSignOut: () => void }) {
   const route = useRoute();

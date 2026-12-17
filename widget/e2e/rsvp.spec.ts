@@ -48,12 +48,13 @@ test('hostile page CSS does not leak into the widget', async ({ page }) => {
   expect(footerFont).toMatch(/comic/i);
 });
 
-test('rejects one-word names and shows contact link when nothing matches', async ({ page }) => {
+test('rejects one-word names and points to the couple when nothing matches', async ({ page }) => {
   await search(page, 'Patel');
   await expect(page.getByText('Please enter your first and last name.')).toBeVisible();
   await search(page, 'Nobody Atall');
   await expect(page.getByText(/couldn’t find an invitation/)).toBeVisible();
-  await expect(page.getByRole('link', { name: 'rsvp@example.com' })).toHaveAttribute('href', 'mailto:rsvp@example.com');
+  await expect(page.getByText('Still stuck? Please reach out to Nikhita & Deep directly.')).toBeVisible();
+  await expect(page.locator('a[href^="mailto:"]')).toHaveCount(0);
 });
 
 test('two matches show an "Is this you?" picker', async ({ page }) => {
@@ -132,8 +133,6 @@ test('full flow: pending party with an unnamed plus-one', async ({ page }) => {
     join guests g on g.id = i.guest_id join parties p on p.id = g.party_id
     where p.external_key = 'seed-patel-rk' and r.status = 'attending'`);
   expect(rows[0].n).toBe('4');
-  const outbox = await sql(`select o.* from email_outbox o join parties p on p.id = o.party_id where p.external_key = 'seed-patel-rk'`);
-  expect(outbox).toHaveLength(1);
 
   // Coming back later pre-fills everything.
   await page.goto('/');
@@ -160,7 +159,7 @@ test('declining everything skips attending-only questions', async ({ page }) => 
   await expect(page.getByRole('button', { name: 'Add my events to calendar' })).toHaveCount(0);
 });
 
-test('phone is required (with country code), email is optional', async ({ page }) => {
+test('phone is required (with country code); no email field', async ({ page }) => {
   await sql(`update guests set phone = null where first_name = 'Linh'`);
   await search(page, 'Linh Nguyen');
   await choose(page, 'Ceremony', 'Linh Nguyen', 'Attending');
@@ -168,16 +167,12 @@ test('phone is required (with country code), email is optional', async ({ page }
   await page.getByRole('group', { name: /room block/ }).getByText('No').click();
   await page.getByRole('button', { name: 'Review RSVP' }).click();
   await expect(page.getByText('Please add your phone number')).toBeVisible();
-  await expect(page.getByText(/email/i).filter({ hasText: 'Please' })).toHaveCount(0);   // email not required
+  await expect(page.getByText(/email/i)).toHaveCount(0);   // no email anywhere on the form
   await fillPhone(page, '12345');
   await page.getByRole('button', { name: 'Review RSVP' }).click();
   await expect(page.getByText(/That phone number doesn’t look right/)).toBeVisible();
   await page.getByLabel('Country code').selectOption('+91');
   await fillPhone(page, '098765 43210');
-  await page.getByLabel('Email (optional)').fill('not-an-email');
-  await page.getByRole('button', { name: 'Review RSVP' }).click();
-  await expect(page.getByText('That email address doesn’t look right')).toBeVisible();
-  await page.getByLabel('Email (optional)').fill('');
   await page.getByRole('button', { name: 'Review RSVP' }).click();
   await page.getByRole('button', { name: 'Submit RSVP' }).click();
   await expect(page.getByRole('heading', { name: 'Thank you!' })).toBeVisible();
@@ -190,7 +185,7 @@ test('phone is required (with country code), email is optional', async ({ page }
   await expect(page.getByLabel('Phone number (WhatsApp)')).toHaveCount(0);
 });
 
-test('deep link from email opens the party directly', async ({ page }) => {
+test('personal link opens the party directly', async ({ page }) => {
   const [{ id }] = await sql<{ id: string }>(`select id from parties where external_key = 'seed-mehta'`);
   await page.goto(`/#rsvp=${id}`);
   await expect(page.getByRole('heading', { name: 'Welcome, Mehta Family' })).toBeVisible();
@@ -206,7 +201,7 @@ test('read-only when RSVPs are closed', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'Hi, Patel Family' })).toBeVisible();
     await expect(page.getByText('Attending').first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Review RSVP' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'rsvp@example.com' })).toBeVisible();
+    await expect(page.getByText('Need to make a change? Please reach out to Nikhita & Deep directly.')).toBeVisible();
   } finally {
     await sql(`update settings set rsvp_open = true`);
   }

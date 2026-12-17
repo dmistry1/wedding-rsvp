@@ -465,12 +465,6 @@
     // },
   },
 
-  // process-outbox does its own auth (shared secret / admin JWT / public
-  // confirmations-only mode), so the gateway JWT check is off.
-  "functions": {
-    "process-outbox": { "verify_jwt": false }
-  },
-
   "analytics": {
     "enabled": true,
     "port": 54327,

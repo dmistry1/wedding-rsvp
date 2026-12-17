@@ -1,18 +1,14 @@
 #!/usr/bin/env bash
 # Fails if built output contains anything that must never ship to a browser:
-# secret/service keys, the Resend key, the outbox secret, or dev-only code.
+# secret/service keys or dev-only code.
 # Usage: scripts/check-build.sh <dir>...
 set -euo pipefail
 patterns=(
   'sb_secret_[A-Za-z0-9_-]{16,}'      # Supabase secret key (the bare prefix appears in supabase-js)
   'service_role'                       # service-role key / role name
-  're_[A-Za-z0-9]{8,}_[A-Za-z0-9]{8,}' # Resend API key
-  'RESEND_API_KEY'
-  'OUTBOX_SECRET'
   'SUPABASE_DB_URL'
   'local-dev-only-secret'              # dev JWT secret
   '/dev/token'                         # dev sign-in endpoint
-  'claim_outbox'                       # service-role-only RPC
 )
 bad=0
 for p in "${patterns[@]}"; do

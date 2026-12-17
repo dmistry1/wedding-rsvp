@@ -20,7 +20,7 @@ export interface QuestionRow {
 export interface Invitation { id: string; event_id: string; status: Status | null; source: string | null; responded_at: string | null }
 
 export interface GuestRow {
-  id: string; first_name: string | null; last_name: string | null; email: string | null; phone: string | null;
+  id: string; first_name: string | null; last_name: string | null; phone: string | null;
   is_child: boolean; is_plus_one: boolean; plus_one_allowed: boolean; plus_one_of: string | null;
   sort_order: number; external_key: string | null; invitations: Invitation[];
 }
@@ -28,7 +28,7 @@ export interface GuestRow {
 export interface Answer { question_id: string; guest_id: string | null; event_id: string | null; value: unknown }
 
 export interface PartyRow {
-  id: string; label: string; side: Side; tags: string[]; notes: string | null; confirmation_email: string | null;
+  id: string; label: string; side: Side; tags: string[]; notes: string | null;
   external_key: string | null; created_at: string; updated_at: string; last_activity: string | null;
   guests: GuestRow[]; answers: Answer[];
 }
@@ -37,26 +37,8 @@ export interface GuestList { events: EventRow[]; questions: QuestionRow[]; parti
 
 export interface Settings {
   couple_names: string; rsvp_deadline: string | null; rsvp_open: boolean; timezone: string;
-  contact_email: string | null; reply_to_email: string | null; rsvp_page_url: string | null;
-  confirmation_email_enabled: boolean; confirmation_subject: string; confirmation_intro: string | null;
-  daily_email_reserve: number; email_from: string | null; daily_email_limit: number;
+  rsvp_page_url: string | null;
   whatsapp_message: string;
-}
-
-export interface EmailUsage {
-  used_today: number; daily_limit: number; reserve: number; queued_confirmation: number; queued_bulk: number;
-  failed: number; resets_at: string;
-}
-
-export interface Campaign {
-  id: string; name: string; subject: string; created_by: string | null; created_at: string; total: number;
-  queued: number; sending: number; sent: number; failed: number; audience_filter: Record<string, string>;
-}
-
-export interface OutboxRow {
-  id: string; campaign_id: string | null; kind: 'confirmation' | 'bulk'; to_email: string; to_name: string | null;
-  subject: string | null; status: 'queued' | 'sending' | 'sent' | 'failed'; attempts: number; last_error: string | null;
-  created_at: string; sent_at: string | null;
 }
 
 export interface Dashboard {

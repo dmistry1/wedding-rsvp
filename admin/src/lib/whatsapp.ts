@@ -1,7 +1,11 @@
 // Free WhatsApp messaging: wa.me links open WhatsApp on your phone with the
 // message typed in; you tap send. Nothing is sent by this site.
-import { rsvpLink } from '../../../supabase/functions/_shared/email.ts';
 import type { PartyRow } from './types';
+
+/** A family's personal RSVP link: the RSVP page with #rsvp=<family id>. */
+export function rsvpLink(pageUrl: string | null, partyId: string): string {
+  return pageUrl ? `${pageUrl.replace(/#.*$/, '')}#rsvp=${partyId}` : '';
+}
 
 export interface WaSettings { couple_names: string; rsvp_page_url: string | null; whatsapp_message: string }
 

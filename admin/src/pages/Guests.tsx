@@ -48,7 +48,7 @@ export function Guests() {
         if (status === 'waiting' ? st !== 'pending' && st !== 'partial' : status !== 'all' && st !== status) return false;
         if (eventId && !p.guests.some((g) => g.invitations.some((i) => i.event_id === eventId))) return false;
         if (needle) {
-          const hay = fold([p.label, p.confirmation_email, p.external_key, ...p.tags, ...p.guests.flatMap((g) => [g.first_name, g.last_name, g.email, g.phone])].filter(Boolean).join(' '));
+          const hay = fold([p.label, p.external_key, ...p.tags, ...p.guests.flatMap((g) => [g.first_name, g.last_name, g.phone])].filter(Boolean).join(' '));
           if (!hay.includes(needle)) return false;
         }
         return true;
@@ -84,7 +84,7 @@ export function Guests() {
       </div>
 
       <div className="filters">
-        <input type="search" placeholder="Search names, emails, tags…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+        <input type="search" placeholder="Search names, phones, tags…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
         <select value={side} onChange={(e) => setSide(e.target.value as Side | '')} aria-label="Side">
           <option value="">Any side</option><option value="bride">Bride</option><option value="groom">Groom</option><option value="both">Both</option>
         </select>
@@ -167,15 +167,15 @@ function PartyRowView({ party: p, status, attending, open, onToggle, data, reloa
 function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: ListData; reload: () => Promise<void> }) {
   const act = useAction();
   const { ask, dialog } = useConfirm();
-  const [form, setForm] = useState({ side: p.side, tags: p.tags.join(', '), confirmation_email: p.confirmation_email ?? '', notes: p.notes ?? '' });
-  const dirty = form.side !== p.side || form.tags !== p.tags.join(', ') || form.confirmation_email !== (p.confirmation_email ?? '') || form.notes !== (p.notes ?? '');
+  const [form, setForm] = useState({ side: p.side, tags: p.tags.join(', '), notes: p.notes ?? '' });
+  const dirty = form.side !== p.side || form.tags !== p.tags.join(', ') || form.notes !== (p.notes ?? '');
 
   const saveParty = async (e: FormEvent) => {
     e.preventDefault();
     const ok = await act(() => must(supabase.from('parties').update({
       side: form.side,
       tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
-      confirmation_email: form.confirmation_email.trim().toLowerCase() || null, notes: form.notes.trim() || null,
+      notes: form.notes.trim() || null,
     }).eq('id', p.id)), 'Saved');
     if (ok) await reload();
   };
@@ -212,7 +212,6 @@ function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: ListDa
           </select>
         </label>
         <label className="field"><span>Tags (comma separated)</span><input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} /></label>
-        <label className="field"><span>Family email (optional, used instead of guests’ emails)</span><input type="email" value={form.confirmation_email} onChange={(e) => setForm({ ...form, confirmation_email: e.target.value })} /></label>
         <label className="field span-2"><span>Notes (admins only)</span><textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         <div className="row span-2">
           <button className="btn btn-primary btn-sm" disabled={!dirty}>Save details</button>
@@ -225,9 +224,9 @@ function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: ListDa
       <h3>Guests</h3>
       <div className="table-wrap">
         <table className="table compact">
-          <thead><tr><th>First</th><th>Last</th><th>Email</th><th>Phone</th><th>Child</th><th>+1</th><th /></tr></thead>
+          <thead><tr><th>First</th><th>Last</th><th>Phone</th><th>Child</th><th>+1</th><th /></tr></thead>
           <tbody>
-            {p.guests.map((g) => <GuestEditor key={g.id + g.first_name + g.last_name + g.email + g.phone} guest={g} party={p} reload={reload} />)}
+            {p.guests.map((g) => <GuestEditor key={g.id + g.first_name + g.last_name + g.phone} guest={g} party={p} reload={reload} />)}
           </tbody>
         </table>
       </div>
@@ -248,7 +247,7 @@ function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: ListDa
 function GuestEditor({ guest: g, party, reload }: { guest: GuestRow; party: PartyRow; reload: () => Promise<void> }) {
   const act = useAction();
   const { ask, dialog } = useConfirm();
-  const init = { first_name: g.first_name ?? '', last_name: g.last_name ?? '', email: g.email ?? '', phone: g.phone ?? '' };
+  const init = { first_name: g.first_name ?? '', last_name: g.last_name ?? '', phone: g.phone ?? '' };
   const [f, setF] = useState(init);
   const dirty = (Object.keys(init) as (keyof typeof init)[]).some((k) => f[k] !== init[k]);
   const hasPlusOne = party.guests.some((x) => x.plus_one_of === g.id);
@@ -257,7 +256,7 @@ function GuestEditor({ guest: g, party, reload }: { guest: GuestRow; party: Part
     if (!g.is_plus_one && !f.first_name.trim()) return act(async () => { throw new Error('First name is required'); });
     const ok = await act(() => must(supabase.from('guests').update({
       first_name: f.first_name.trim() || null, last_name: f.last_name.trim() || null,
-      email: f.email.trim().toLowerCase() || null, phone: f.phone.trim() || null,
+      phone: f.phone.trim() || null,
     }).eq('id', g.id)), 'Guest saved');
     if (ok) await reload();
   };
@@ -294,7 +293,6 @@ function GuestEditor({ guest: g, party, reload }: { guest: GuestRow; party: Part
       {dialog}
       <td>{input('first_name', 'First name')}{g.is_plus_one && <div className="muted small">plus-one</div>}</td>
       <td>{input('last_name', 'Last name')}</td>
-      <td>{input('email', 'Email', 'email')}</td>
       <td>{input('phone', 'Phone', 'tel')}</td>
       <td><input type="checkbox" aria-label="Child" checked={g.is_child} onChange={(e) => toggle('is_child', e.target.checked)} /></td>
       <td>
@@ -411,46 +409,40 @@ function PartyAnswers({ party: p, questions, events }: { party: PartyRow; questi
 // ---- follow-up ----------------------------------------------------------------------
 
 function FollowUp({ parties, statuses, wa }: { parties: PartyRow[]; statuses: Map<string, GuestStatus>; wa: WaSettings }) {
-  const contacts = (p: PartyRow) => {
-    const emails = [p.confirmation_email, ...p.guests.map((g) => g.email)].filter((e): e is string => !!e);
-    return { emails: [...new Set(emails)], phones: [...new Set(p.guests.map((g) => g.phone).filter((x): x is string => !!x))] };
-  };
-  const allEmails = [...new Set(parties.flatMap((p) => contacts(p).emails))];
-  const allPhones = [...new Set(parties.flatMap((p) => contacts(p).phones))];
-  const noContact = parties.filter((p) => !contacts(p).emails.length && !contacts(p).phones.length);
+  const phones = (p: PartyRow) => [...new Set(p.guests.map((g) => g.phone).filter((x): x is string => !!x))];
+  const allPhones = [...new Set(parties.flatMap(phones))];
+  const noPhone = parties.filter((p) => !phones(p).length);
   return (
     <div className="stack">
       <p className="muted small">Tap <strong>WhatsApp</strong> to open a chat with the reminder already written, then press send. Change the message in Settings.</p>
       <div className="row">
-        <CopyButton text={allEmails.join(', ')} label={`Copy ${allEmails.length} emails`} />
         <CopyButton text={allPhones.join('\n')} label={`Copy ${allPhones.length} phone numbers`} />
-        <button className="btn btn-sm" onClick={() => download('follow-up.csv', toCsv(['Family', 'Status', 'Guests', 'Emails', 'Phones'],
-          parties.map((p) => [p.label, statuses.get(p.id), p.guests.map((g) => guestName(g, p)).join('; '), contacts(p).emails.join('; '), contacts(p).phones.join('; ')])))}>
+        <button className="btn btn-sm" onClick={() => download('follow-up.csv', toCsv(['Family', 'Status', 'Guests', 'Phones'],
+          parties.map((p) => [p.label, statuses.get(p.id), p.guests.map((g) => guestName(g, p)).join('; '), phones(p).join('; ')])))}>
           Export CSV
         </button>
-        {noContact.length > 0 && <span className="muted small">{noContact.length} with no email or phone</span>}
+        {noPhone.length > 0 && <span className="muted small">{noPhone.length} with no phone</span>}
       </div>
       <div className="table-wrap card flush">
         <table className="table">
-          <thead><tr><th>Family</th><th>Status</th><th>Emails</th><th>Phones</th><th /></tr></thead>
+          <thead><tr><th>Family</th><th>Status</th><th>Phones</th><th /></tr></thead>
           <tbody>
             {parties.map((p) => {
-              const c = contacts(p);
+              const c = phones(p);
               const st = statuses.get(p.id)!;
               return (
                 <tr key={p.id}>
                   <td><strong>{p.label}</strong><div className="muted small">{p.guests.map((g) => guestName(g, p)).join(', ')}</div></td>
                   <td><Badge kind={st}>{STATUS_LABEL[st]}</Badge></td>
-                  <td>{c.emails.length ? c.emails.map((e) => <div key={e}><a href={`mailto:${e}`}>{e}</a></div>) : <span className="muted">none</span>}</td>
-                  <td>{c.phones.length ? c.phones.map((x) => <div key={x}><a href={`tel:${x}`}>{x}</a></div>) : <span className="muted">none</span>}</td>
+                  <td>{c.length ? c.map((x) => <div key={x}><a href={`tel:${x}`}>{x}</a></div>) : <span className="muted">none</span>}</td>
                   <td className="row nowrap">
                     <WaButton party={p} wa={wa} />
-                    <CopyButton text={[...c.emails, ...c.phones].join(', ')} />
+                    {c.length > 0 && <CopyButton text={c.join(', ')} />}
                   </td>
                 </tr>
               );
             })}
-            {parties.length === 0 && <tr><td colSpan={5} className="muted center">Everyone has responded 🎉</td></tr>}
+            {parties.length === 0 && <tr><td colSpan={4} className="muted center">Everyone has responded 🎉</td></tr>}
           </tbody>
         </table>
       </div>
@@ -480,7 +472,6 @@ function AddParty({ onClose, onAdded, events }: { onClose: () => void; onAdded: 
   const act = useAction();
   const [side, setSide] = useState<Side>('both');
   const [people, setPeople] = useState([{ first: '', last: '' }]);
-  const [email, setEmail] = useState('');
   const [invite, setInvite] = useState<Set<string>>(new Set(events.filter((e) => e.is_active).map((e) => e.id)));
   const setPerson = (i: number, k: 'first' | 'last', v: string) => setPeople(people.map((p, j) => {
     if (j === i) return { ...p, [k]: v };
@@ -493,7 +484,7 @@ function AddParty({ onClose, onAdded, events }: { onClose: () => void; onAdded: 
     e.preventDefault();
     let id = '';
     const ok = await act(async () => {
-      const party = await must(supabase.from('parties').insert({ label: familyName(named), side, confirmation_email: email.trim().toLowerCase() || null }).select('id').single()) as { id: string };
+      const party = await must(supabase.from('parties').insert({ label: familyName(named), side }).select('id').single()) as { id: string };
       id = party.id;
       const guests = await must(supabase.from('guests').insert(named.map((p, i) => ({
         party_id: id, first_name: p.first.trim(), last_name: p.last.trim() || null, sort_order: (i + 1) * 10,
@@ -526,7 +517,6 @@ function AddParty({ onClose, onAdded, events }: { onClose: () => void; onAdded: 
         <label className="field"><span>Side</span>
           <select value={side} onChange={(e) => setSide(e.target.value as Side)}><option value="bride">Bride</option><option value="groom">Groom</option><option value="both">Both</option></select>
         </label>
-        <label className="field"><span>Email (optional — they’ll be asked for it when they RSVP)</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         <fieldset className="field"><legend>Invite to</legend>
           <div className="checks">
             {events.map((ev) => (
@@ -544,15 +534,15 @@ function AddParty({ onClose, onAdded, events }: { onClose: () => void; onAdded: 
 
 // ---- CSV import / export -------------------------------------------------------------
 
-const TEMPLATE_HEADER = ['party_key', 'party_label', 'side', 'tags', 'party_email', 'notes', 'guest_key', 'first_name', 'last_name', 'email', 'phone', 'is_child', 'plus_one', 'events'];
+const TEMPLATE_HEADER = ['party_key', 'party_label', 'side', 'tags', 'notes', 'guest_key', 'first_name', 'last_name', 'phone', 'is_child', 'plus_one', 'events'];
 
 function templateCsv(events: EventRow[]) {
   const slugs = events.filter((e) => e.is_active).map((e) => e.slug);
   const wedding = slugs.filter((s) => ['ceremony', 'reception'].includes(s)).join(';') || slugs.slice(-2).join(';');
   return toCsv(TEMPLATE_HEADER, [
-    ['example-family', 'The Example Family', 'bride', 'family;close', 'family@example.com', '', '', 'Asha', 'Example', 'asha@example.com', '+1 555 0100', 'no', 'no', 'all'],
-    ['example-family', '', '', '', '', '', '', 'Kiran', 'Example', '', '', 'yes', 'no', 'all'],
-    ['sam-sample', 'Sam Sample & Guest', 'groom', 'friends', '', '', '', 'Sam', 'Sample', 'sam@example.com', '', 'no', 'yes', wedding],
+    ['example-family', 'The Example Family', 'bride', 'family;close', '', '', 'Asha', 'Example', '+1 555 0100', 'no', 'no', 'all'],
+    ['example-family', '', '', '', '', '', 'Kiran', 'Example', '', 'yes', 'no', 'all'],
+    ['sam-sample', 'Sam Sample & Guest', 'groom', 'friends', '', '', 'Sam', 'Sample', '+44 20 7946 0000', 'no', 'yes', wedding],
   ]);
 }
 
@@ -670,15 +660,15 @@ function exportCsv(data: GuestList) {
       for (const ev of data.events.filter((e) => !q.event_id || e.id === q.event_id)) qCols.push({ q, ev, title: `${q.label} (${ev.name})` });
     } else qCols.push({ q, ev: null, title: q.label });
   }
-  const header = ['party_key', 'party_label', 'side', 'tags', 'party_email', 'notes', 'guest_key', 'first_name', 'last_name', 'email', 'phone',
+  const header = ['party_key', 'party_label', 'side', 'tags', 'notes', 'guest_key', 'first_name', 'last_name', 'phone',
     'is_child', 'is_plus_one', 'plus_one_of', 'status', 'events', ...data.events.map((e) => `RSVP: ${e.name}`), ...qCols.map((c) => c.title)];
   const rows = data.parties.flatMap((p) => p.guests.map((g) => {
     const host = p.guests.find((x) => x.id === g.plus_one_of);
     const answer = (qid: string, gid: string | null, eid: string | null) =>
       formatValue(p.answers.find((a) => a.question_id === qid && a.guest_id === gid && a.event_id === eid)?.value);
     return [
-      p.external_key ?? '', p.label, p.side, p.tags.join(';'), p.confirmation_email ?? '', p.notes ?? '', g.external_key ?? '',
-      g.first_name ?? '', g.last_name ?? '', g.email ?? '', g.phone ?? '', g.is_child ? 'yes' : 'no', g.is_plus_one ? 'yes' : 'no',
+      p.external_key ?? '', p.label, p.side, p.tags.join(';'), p.notes ?? '', g.external_key ?? '',
+      g.first_name ?? '', g.last_name ?? '', g.phone ?? '', g.is_child ? 'yes' : 'no', g.is_plus_one ? 'yes' : 'no',
       host ? guestName(host, p) : '', guestStatus(g, active),
       data.events.filter((e) => g.invitations.some((i) => i.event_id === e.id)).map((e) => e.slug).join(';'),
       ...data.events.map((e) => {

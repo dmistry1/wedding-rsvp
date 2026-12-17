@@ -29,7 +29,7 @@ function RsvpSettings({ settings: s, reload }: { settings: Settings; reload: () 
   const { ask, dialog } = useConfirm();
   const [f, setF] = useState({
     couple_names: s.couple_names, deadline: toZonedInput(s.rsvp_deadline, s.timezone), timezone: s.timezone,
-    contact_email: s.contact_email ?? '', rsvp_page_url: s.rsvp_page_url ?? '', whatsapp_message: s.whatsapp_message,
+    rsvp_page_url: s.rsvp_page_url ?? '', whatsapp_message: s.whatsapp_message,
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const deadlinePassed = s.rsvp_deadline && new Date(s.rsvp_deadline) < new Date();
@@ -44,7 +44,7 @@ function RsvpSettings({ settings: s, reload }: { settings: Settings; reload: () 
     const ok = await act(() => must(supabase.from('settings').update({
       couple_names: f.couple_names.trim(), timezone: f.timezone.trim(),
       rsvp_deadline: f.deadline ? fromZonedInput(f.deadline, f.timezone) : null,
-      contact_email: f.contact_email.trim().toLowerCase() || null, rsvp_page_url: f.rsvp_page_url.trim() || null,
+      rsvp_page_url: f.rsvp_page_url.trim() || null,
       whatsapp_message: f.whatsapp_message.trim() || s.whatsapp_message,
     }).eq('id', true)), 'Settings saved');
     if (ok) await reload();
@@ -70,7 +70,6 @@ function RsvpSettings({ settings: s, reload }: { settings: Settings; reload: () 
         <label className="field"><span>Couple names</span><input required value={f.couple_names} onChange={set('couple_names')} /></label>
         <label className="field"><span>RSVP deadline ({f.timezone})</span><input type="datetime-local" value={f.deadline} onChange={set('deadline')} />
           <small className="muted">Guests can’t submit or edit after this. Leave blank for no deadline.</small></label>
-        <label className="field"><span>Contact email (shown to guests)</span><input type="email" value={f.contact_email} onChange={set('contact_email')} /></label>
         <label className="field"><span>RSVP page URL (used in WhatsApp links)</span><input type="url" placeholder="https://www.yoursite.com/rsvp" value={f.rsvp_page_url} onChange={set('rsvp_page_url')} /></label>
         <label className="field"><span>Venue timezone</span><input required value={f.timezone} onChange={set('timezone')} />
           <small className="muted">IANA name, e.g. America/Mazatlan (Los Cabos).</small></label>

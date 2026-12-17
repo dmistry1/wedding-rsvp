@@ -29,7 +29,6 @@ function errorText(e: unknown): string {
     case 'REQUIRED_MISSING':
     case 'INVALID_ANSWER':
     case 'PLUS_ONE_NAME_REQUIRED':
-    case 'EMAIL_REQUIRED':
     case 'PHONE_REQUIRED':
       return e.detail || 'Please check your answers.';
     default:
@@ -87,10 +86,10 @@ export class RsvpApp {
     this.announce(text);
   }
 
-  private contactLine(prefix = 'Questions? Email us at ') {
-    const email = this.state?.data.settings.contact_email ?? this.settings?.contact_email;
-    if (!email) return null;
-    return h('p', { class: 'nd-muted' }, prefix, h('a', { href: `mailto:${email}` }, email), '.');
+  /** Points guests at the couple directly. */
+  private contactLine(prefix: string) {
+    const names = this.state?.data.settings.couple_names ?? this.settings?.couple_names;
+    return names ? h('p', { class: 'nd-muted' }, `${prefix} reach out to ${names} directly.`) : null;
   }
 
   private heading(text: string, level: 'h2' | 'h3' = 'h2') {
@@ -111,7 +110,7 @@ export class RsvpApp {
       this.fatal(e, () => this.start());
       return;
     }
-    // Deep link from the confirmation email: …/rsvp#rsvp=<party id>
+    // Personal link (e.g. from a WhatsApp reminder): …/rsvp#rsvp=<party id>
     const id = this.linkedParty();
     if (id) await this.openParty(id);
     else this.showSearch();
@@ -174,7 +173,7 @@ export class RsvpApp {
           if (matches.length === 0) {
             msg.replaceChildren(
               h('p', null, 'Hmm, we couldn’t find an invitation under that name. Please try the name as it appears on your invitation.'),
-              this.contactLine('Still stuck? Email us at ') ?? '',
+              this.contactLine('Still stuck? Please') ?? '',
             );
           } else {
             results.replaceChildren(this.renderMatches(matches));
@@ -388,10 +387,6 @@ export class RsvpApp {
       )];
     });
 
-    const emailInput = h('input', {
-      id: fieldId.email, class: 'nd-input', type: 'email', autocomplete: 'email', maxlength: 254, value: s.email,
-    });
-    emailInput.addEventListener('input', () => (s.email = emailInput.value));
     const phoneInput = h('input', {
       id: fieldId.phone, class: 'nd-input', type: 'tel', autocomplete: 'tel-national', inputmode: 'tel', maxlength: 24,
       value: s.phone, required: true, 'aria-required': 'true', 'aria-describedby': 'nd-phone-help',
@@ -413,10 +408,6 @@ export class RsvpApp {
             h('p', { class: 'nd-help', id: 'nd-phone-help' }, 'We’ll send wedding updates here on WhatsApp.'),
             h('div', { class: 'nd-phone-row' }, countrySelect, phoneInput),
           ),
-      p.has_email ? null : h('div', { class: 'nd-field' },
-        h('label', { class: 'nd-label', for: fieldId.email }, 'Email (optional)'),
-        emailInput,
-      ),
     );
 
     const review = () => {
@@ -515,8 +506,7 @@ export class RsvpApp {
       status.replaceChildren();
       try {
         this.lastResult = await this.api!.submit(s.data.party.id, buildPayload(s));
-        if (this.lastResult.email_queued) this.api!.kickOutbox();
-        // Reflect what's now saved (e.g. the email we just stored).
+        // Reflect what's now saved (e.g. the phone number we just stored).
         s.data.responses = [...s.statuses].map(([k, st]) => {
           const [guest_id, event_id] = k.split('|');
           return { guest_id, event_id, status: st };
@@ -524,10 +514,6 @@ export class RsvpApp {
         if (this.lastResult.phone_hint) {
           s.data.party.has_phone = true;
           s.data.party.phone_hint = this.lastResult.phone_hint;
-        }
-        if (this.lastResult.email_hint) {
-          s.data.party.has_email = true;
-          s.data.party.email_hint = this.lastResult.email_hint;
         }
         this.showDone();
       } catch (e) {
@@ -589,7 +575,7 @@ export class RsvpApp {
         this.heading(`Hi, ${greeting(s)}`),
         h('p', null, 'RSVPs are now closed.'),
         s.data.responses.length ? this.summary() : h('p', { class: 'nd-muted' }, 'We don’t have a response from you on file.'),
-        this.contactLine('Need to make a change? Email us at '),
+        this.contactLine('Need to make a change? Please'),
         h('button', { type: 'button', class: 'nd-link', onclick: () => this.showSearch() }, 'Look up a different invitation'),
       ),
     );

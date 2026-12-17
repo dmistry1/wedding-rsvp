@@ -1,5 +1,5 @@
 -- =============================================================================
--- DUMMY seed data for development. All names/emails are fictional.
+-- DUMMY seed data for development. All names/phone numbers are fictional.
 --
 -- Re-runnable: wipes and re-creates parties, guests, events, questions and
 -- responses. As a safety net it REFUSES to run if any party exists that it
@@ -18,8 +18,7 @@ begin
 end;
 $$;
 
-truncate public.parties, public.events, public.questions, public.activity_log,
-         public.email_outbox, public.email_campaigns cascade;
+truncate public.parties, public.events, public.questions, public.activity_log cascade;
 
 -- -----------------------------------------------------------------------------
 -- Settings & admins (placeholders; replace admin emails with your real ones)
@@ -29,8 +28,6 @@ update public.settings set
   rsvp_deadline  = timestamp '2027-07-15 23:59' at time zone 'America/Mazatlan',
   rsvp_open      = true,
   timezone       = 'America/Mazatlan',
-  contact_email  = 'rsvp@example.com',
-  reply_to_email = 'rsvp@example.com',
   rsvp_page_url  = 'https://www.example.com/rsvp';
 
 insert into public.admins (email) values ('admin1@example.com'), ('admin2@example.com')
@@ -109,88 +106,88 @@ insert into seed_party values
 
 -- host = first name of the guest this person is a plus-one of ('' = not a plus-one)
 -- first = null means an unnamed plus-one
-create temp table seed_guest (key text, ord int, first text, last text, email text, phone text, child boolean, host text, p1_allowed boolean);
+create temp table seed_guest (key text, ord int, first text, last text, phone text, child boolean, host text, p1_allowed boolean);
 insert into seed_guest values
-  ('shah', 0, 'Rakesh', 'Shah', 'rakesh.shah@example.com', '+1 555-0101', false, '', false),
-  ('shah', 1, 'Meena', 'Shah', 'meena.shah@example.com', null, false, '', false),
-  ('shah', 2, 'Priya', 'Shah', 'priya.shah@example.com', '+1 555-0103', false, '', false),
-  ('shah', 3, 'Arjun', 'Shah', null, null, false, '', false),
-  ('shah', 4, 'Kamla', 'Shah', null, '+1 555-0105', false, '', false),
-  ('patel-raj', 0, 'Raj', 'Patel', 'raj.patel@example.com', '+1 555-0201', false, '', false),
-  ('patel-raj', 1, 'Anjali', 'Patel', 'anjali.patel@example.com', null, false, '', false),
-  ('patel-raj', 2, 'Kiaan', 'Patel', null, null, true, '', false),
-  ('patel-raj', 3, 'Myra', 'Patel', null, null, true, '', false),
-  ('patel-rk', 0, 'Rajesh', 'Patel', 'rajesh.p@example.com', null, false, '', true),
-  ('patel-rk', 1, null, null, null, null, false, 'Rajesh', false),
-  ('mehta', 0, 'Sanjay', 'Mehta', 'sanjay.mehta@example.com', '+1 555-0401', false, '', false),
-  ('mehta', 1, 'Kavita', 'Mehta', null, null, false, '', false),
-  ('mehta', 2, 'Rohan', 'Mehta', 'rohan.mehta@example.com', null, false, '', false),
-  ('mehta', 3, 'Tanvi', 'Mehta', null, null, false, '', false),
-  ('mehta', 4, 'Isha', 'Mehta', null, null, false, '', false),
-  ('desai', 0, 'Nisha', 'Desai', 'nisha.desai@example.com', null, false, '', true),
-  ('desai', 1, 'Ethan', 'Brooks', null, null, false, 'Nisha', false),
-  ('johnson', 0, 'Michael', 'Johnson', 'mike.j@example.com', '+1 555-0601', false, '', false),
-  ('johnson', 1, 'Sarah', 'Johnson', 'sarah.j@example.com', null, false, '', false),
-  ('iyer', 0, 'Venkat', 'Iyer', 'venkat.iyer@example.com', '+1 555-0701', false, '', false),
-  ('iyer', 1, 'Lakshmi', 'Iyer', null, null, false, '', false),
-  ('iyer', 2, 'Aditya', 'Iyer', 'aditya.iyer@example.com', null, false, '', false),
-  ('garcia', 0, 'Sofía', 'García', 'sofia.garcia@example.com', null, false, '', true),
-  ('garcia', 1, null, null, null, null, false, 'Sofía', false),
-  ('kapoor', 0, 'Vikram', 'Kapoor', 'vikram.kapoor@example.com', '+1 555-0901', false, '', false),
-  ('kapoor', 1, 'Sunita', 'Kapoor', null, null, false, '', false),
-  ('kapoor', 2, 'Dev', 'Kapoor', null, null, true, '', false),
-  ('chen', 0, 'David', 'Chen', 'david.chen@example.com', null, false, '', false),
-  ('chen', 1, 'Emily', 'Chen', null, null, false, '', false),
-  ('reddy', 0, 'Srinivas', 'Reddy', 'srinivas.reddy@example.com', '+1 555-1101', false, '', false),
-  ('reddy', 1, 'Padma', 'Reddy', null, null, false, '', false),
-  ('reddy', 2, 'Kiran', 'Reddy', 'kiran.reddy@example.com', null, false, '', false),
-  ('reddy', 3, 'Divya', 'Reddy', null, null, false, '', false),
-  ('reddy', 4, 'Ananya', 'Reddy', null, null, true, '', false),
-  ('obrien', 0, 'Liam', 'O''Brien', 'liam.obrien@example.com', null, false, '', true),
-  ('obrien', 1, null, null, null, null, false, 'Liam', false),
-  ('joshi', 0, 'Neha', 'Joshi', 'neha.joshi@example.com', '+1 555-1301', false, '', false),
-  ('joshi', 1, 'Amit', 'Joshi', null, null, false, '', false),
-  ('bhatt', 0, 'Harish', 'Bhatt', 'harish.bhatt@example.com', null, false, '', false),
-  ('bhatt', 1, 'Geeta', 'Bhatt', null, null, false, '', false),
-  ('bhatt', 2, 'Karan', 'Bhatt', 'karan.bhatt@example.com', null, false, '', false),
-  ('bhatt', 3, 'Riya', 'Bhatt', null, null, true, '', false),
-  ('nguyen', 0, 'Linh', 'Nguyen', null, '+1 555-1501', false, '', false),
-  ('agarwal', 0, 'Pooja', 'Agarwal', 'pooja.agarwal@example.com', null, false, '', true),
-  ('agarwal', 1, 'Marcus', 'Lee', null, null, false, 'Pooja', false),
-  ('singh', 0, 'Harpreet', 'Singh', 'harpreet.singh@example.com', '+1 555-1701', false, '', false),
-  ('singh', 1, 'Simran', 'Kaur', null, null, false, '', false),
-  ('singh', 2, 'Jasleen', 'Singh', null, null, false, '', false),
-  ('singh', 3, 'Gurveer', 'Singh', null, null, true, '', false),
-  ('singh', 4, 'Noor', 'Singh', null, null, true, '', false),
-  ('williams', 0, 'James', 'Williams', 'james.w@example.com', null, false, '', false),
-  ('trivedi', 0, 'Mahesh', 'Trivedi', null, '+1 555-1901', false, '', false),
-  ('trivedi', 1, 'Kusum', 'Trivedi', null, null, false, '', false),
-  ('rao', 0, 'Aditi', 'Rao', 'aditi.rao@example.com', null, false, '', false),
-  ('miller', 0, 'Tom', 'Miller', 'tom.miller@example.com', '+1 555-2101', false, '', false),
-  ('miller', 1, 'Karen', 'Miller', null, null, false, '', false),
-  ('miller', 2, 'Lucy', 'Miller', null, null, true, '', false),
-  ('pandya', 0, 'Hetal', 'Pandya', 'hetal.pandya@example.com', null, false, '', false),
-  ('pandya', 1, 'Jay', 'Pandya', 'jay.pandya@example.com', null, false, '', false),
-  ('kumar', 0, 'Arjun', 'Kumar', 'arjun.kumar@example.com', null, false, '', true),
-  ('kumar', 1, null, null, null, null, false, 'Arjun', false),
-  ('dubois', 0, 'Claire', 'Dubois', 'claire.dubois@example.com', null, false, '', false),
-  ('vyas', 0, 'Bharat', 'Vyas', null, '+1 555-2501', false, '', false),
-  ('vyas', 1, 'Rekha', 'Vyas', null, null, false, '', false),
-  ('vyas', 2, 'Tara', 'Vyas', null, null, true, '', false),
-  ('sharma', 0, 'Ramesh', 'Sharma', 'ramesh.sharma@example.com', '+1 555-2601', false, '', false),
-  ('sharma', 1, 'Anita', 'Sharma', null, null, false, '', false),
-  ('sharma', 2, 'Nikhil', 'Sharma', 'nikhil.sharma@example.com', null, false, '', false),
-  ('sharma', 3, 'Aarav', 'Sharma', null, null, true, '', false),
-  ('ahmed', 0, 'Zara', 'Ahmed', 'zara.ahmed@example.com', null, false, '', true),
-  ('ahmed', 1, 'Omar', 'Siddiqui', null, null, false, 'Zara', false),
-  ('thompson', 0, 'Rachel', 'Thompson', 'rachel.t@example.com', null, false, '', false);
+  ('shah', 0, 'Rakesh', 'Shah', '+1 555-0101', false, '', false),
+  ('shah', 1, 'Meena', 'Shah', null, false, '', false),
+  ('shah', 2, 'Priya', 'Shah', '+1 555-0103', false, '', false),
+  ('shah', 3, 'Arjun', 'Shah', null, false, '', false),
+  ('shah', 4, 'Kamla', 'Shah', '+1 555-0105', false, '', false),
+  ('patel-raj', 0, 'Raj', 'Patel', '+1 555-0201', false, '', false),
+  ('patel-raj', 1, 'Anjali', 'Patel', null, false, '', false),
+  ('patel-raj', 2, 'Kiaan', 'Patel', null, true, '', false),
+  ('patel-raj', 3, 'Myra', 'Patel', null, true, '', false),
+  ('patel-rk', 0, 'Rajesh', 'Patel', null, false, '', true),
+  ('patel-rk', 1, null, null, null, false, 'Rajesh', false),
+  ('mehta', 0, 'Sanjay', 'Mehta', '+1 555-0401', false, '', false),
+  ('mehta', 1, 'Kavita', 'Mehta', null, false, '', false),
+  ('mehta', 2, 'Rohan', 'Mehta', null, false, '', false),
+  ('mehta', 3, 'Tanvi', 'Mehta', null, false, '', false),
+  ('mehta', 4, 'Isha', 'Mehta', null, false, '', false),
+  ('desai', 0, 'Nisha', 'Desai', null, false, '', true),
+  ('desai', 1, 'Ethan', 'Brooks', null, false, 'Nisha', false),
+  ('johnson', 0, 'Michael', 'Johnson', '+1 555-0601', false, '', false),
+  ('johnson', 1, 'Sarah', 'Johnson', null, false, '', false),
+  ('iyer', 0, 'Venkat', 'Iyer', '+1 555-0701', false, '', false),
+  ('iyer', 1, 'Lakshmi', 'Iyer', null, false, '', false),
+  ('iyer', 2, 'Aditya', 'Iyer', null, false, '', false),
+  ('garcia', 0, 'Sofía', 'García', null, false, '', true),
+  ('garcia', 1, null, null, null, false, 'Sofía', false),
+  ('kapoor', 0, 'Vikram', 'Kapoor', '+1 555-0901', false, '', false),
+  ('kapoor', 1, 'Sunita', 'Kapoor', null, false, '', false),
+  ('kapoor', 2, 'Dev', 'Kapoor', null, true, '', false),
+  ('chen', 0, 'David', 'Chen', null, false, '', false),
+  ('chen', 1, 'Emily', 'Chen', null, false, '', false),
+  ('reddy', 0, 'Srinivas', 'Reddy', '+1 555-1101', false, '', false),
+  ('reddy', 1, 'Padma', 'Reddy', null, false, '', false),
+  ('reddy', 2, 'Kiran', 'Reddy', null, false, '', false),
+  ('reddy', 3, 'Divya', 'Reddy', null, false, '', false),
+  ('reddy', 4, 'Ananya', 'Reddy', null, true, '', false),
+  ('obrien', 0, 'Liam', 'O''Brien', null, false, '', true),
+  ('obrien', 1, null, null, null, false, 'Liam', false),
+  ('joshi', 0, 'Neha', 'Joshi', '+1 555-1301', false, '', false),
+  ('joshi', 1, 'Amit', 'Joshi', null, false, '', false),
+  ('bhatt', 0, 'Harish', 'Bhatt', null, false, '', false),
+  ('bhatt', 1, 'Geeta', 'Bhatt', null, false, '', false),
+  ('bhatt', 2, 'Karan', 'Bhatt', null, false, '', false),
+  ('bhatt', 3, 'Riya', 'Bhatt', null, true, '', false),
+  ('nguyen', 0, 'Linh', 'Nguyen', '+1 555-1501', false, '', false),
+  ('agarwal', 0, 'Pooja', 'Agarwal', null, false, '', true),
+  ('agarwal', 1, 'Marcus', 'Lee', null, false, 'Pooja', false),
+  ('singh', 0, 'Harpreet', 'Singh', '+1 555-1701', false, '', false),
+  ('singh', 1, 'Simran', 'Kaur', null, false, '', false),
+  ('singh', 2, 'Jasleen', 'Singh', null, false, '', false),
+  ('singh', 3, 'Gurveer', 'Singh', null, true, '', false),
+  ('singh', 4, 'Noor', 'Singh', null, true, '', false),
+  ('williams', 0, 'James', 'Williams', null, false, '', false),
+  ('trivedi', 0, 'Mahesh', 'Trivedi', '+1 555-1901', false, '', false),
+  ('trivedi', 1, 'Kusum', 'Trivedi', null, false, '', false),
+  ('rao', 0, 'Aditi', 'Rao', null, false, '', false),
+  ('miller', 0, 'Tom', 'Miller', '+1 555-2101', false, '', false),
+  ('miller', 1, 'Karen', 'Miller', null, false, '', false),
+  ('miller', 2, 'Lucy', 'Miller', null, true, '', false),
+  ('pandya', 0, 'Hetal', 'Pandya', null, false, '', false),
+  ('pandya', 1, 'Jay', 'Pandya', null, false, '', false),
+  ('kumar', 0, 'Arjun', 'Kumar', null, false, '', true),
+  ('kumar', 1, null, null, null, false, 'Arjun', false),
+  ('dubois', 0, 'Claire', 'Dubois', null, false, '', false),
+  ('vyas', 0, 'Bharat', 'Vyas', '+1 555-2501', false, '', false),
+  ('vyas', 1, 'Rekha', 'Vyas', null, false, '', false),
+  ('vyas', 2, 'Tara', 'Vyas', null, true, '', false),
+  ('sharma', 0, 'Ramesh', 'Sharma', '+1 555-2601', false, '', false),
+  ('sharma', 1, 'Anita', 'Sharma', null, false, '', false),
+  ('sharma', 2, 'Nikhil', 'Sharma', null, false, '', false),
+  ('sharma', 3, 'Aarav', 'Sharma', null, true, '', false),
+  ('ahmed', 0, 'Zara', 'Ahmed', null, false, '', true),
+  ('ahmed', 1, 'Omar', 'Siddiqui', null, false, 'Zara', false),
+  ('thompson', 0, 'Rachel', 'Thompson', null, false, '', false);
 
 insert into public.parties (label, side, tags, external_key)
 select label, side, tags, 'seed-' || key from seed_party;
 
 -- Hosts first, then plus-ones (which reference their host).
-insert into public.guests (party_id, first_name, last_name, email, phone, is_child, plus_one_allowed, sort_order, external_key)
-select p.id, g.first, g.last, g.email, g.phone, g.child, g.p1_allowed, g.ord, 'seed-' || g.key || '-' || g.ord
+insert into public.guests (party_id, first_name, last_name, phone, is_child, plus_one_allowed, sort_order, external_key)
+select p.id, g.first, g.last, g.phone, g.child, g.p1_allowed, g.ord, 'seed-' || g.key || '-' || g.ord
 from seed_guest g join public.parties p on p.external_key = 'seed-' || g.key
 where g.host = '';
 

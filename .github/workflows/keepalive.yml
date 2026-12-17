@@ -2,7 +2,7 @@
 #    paused for inactivity (it pauses after ~7 quiet days).
 # 2. Re-enables this repo's scheduled workflows: GitHub turns schedules off
 #    in public repos after 60 days without commits, which would silently stop
-#    email sending, backups and this keepalive before the wedding.
+#    backups and this keepalive before the wedding.
 name: Keepalive
 on:
   schedule:
@@ -29,6 +29,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for wf in keepalive.yml outbox.yml backup.yml; do
+          for wf in keepalive.yml backup.yml; do
             gh api -X PUT "repos/${{ github.repository }}/actions/workflows/$wf/enable" && echo "enabled $wf"
           done

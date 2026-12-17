@@ -8,7 +8,6 @@ export type AnswerValue = string | number | boolean | string[] | null;
 
 export interface PublicSettings {
   couple_names: string;
-  contact_email: string | null;
   deadline: string | null;
   timezone: string;
   rsvp_open: boolean;
@@ -63,7 +62,7 @@ export interface Question {
 }
 
 export interface PartyData {
-  party: { id: string; label: string; has_email: boolean; email_hint: string | null; has_phone?: boolean; phone_hint?: string | null };
+  party: { id: string; label: string; has_phone?: boolean; phone_hint?: string | null };
   guests: Guest[];
   events: RsvpEvent[];
   responses: { guest_id: string; event_id: string; status: Status }[];
@@ -76,7 +75,5 @@ export interface SubmitResult {
   ok: boolean;
   is_update: boolean;
   attending: number;
-  email_queued: boolean;
-  email_hint: string | null;
   phone_hint?: string | null;
 }

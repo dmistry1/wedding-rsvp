@@ -1,5 +1,5 @@
-# Runs every test on every push and pull request: database security tests,
-# the email function, and both browser test suites, on throwaway databases.
+# Runs every test on every push and pull request: database security tests
+# and both browser test suites, on throwaway databases.
 # Uses no secrets and never touches the real Supabase project.
 name: CI
 on:
@@ -22,9 +22,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
       - name: Install PostgreSQL 17 and PostgREST
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,11 +39,8 @@ jobs:
         run: |
           npx tsc --noEmit -p widget
           npx tsc --noEmit -p admin
-          deno check supabase/functions/process-outbox/index.ts
       - name: Database security tests
         run: npm run test:db
-      - name: Email function tests
-        run: npm run test:email
       - name: Build and scan for leaked secrets
         env:
           VITE_SUPABASE_URL: https://example.supabase.co

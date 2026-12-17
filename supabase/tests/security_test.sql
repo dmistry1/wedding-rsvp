@@ -15,7 +15,7 @@ begin;
 -- Fixtures (as the migration owner)
 -- -----------------------------------------------------------------------------
 -- Make results independent of whatever data/settings exist.
-update public.settings set rsvp_open = true, rsvp_deadline = null, confirmation_email_enabled = true;
+update public.settings set rsvp_open = true, rsvp_deadline = null;
 update public.questions set is_active = false;
 insert into public.admins (email) values ('test-admin@example.test') on conflict do nothing;
 
@@ -26,17 +26,17 @@ begin
   insert into public.events (slug, name, starts_at) values ('zz-test-e1', 'Test E1', now() + interval '300 days') returning id into e1;
   insert into public.events (slug, name, starts_at) values ('zz-test-e2', 'Test E2', now() + interval '301 days') returning id into e2;
 
-  insert into public.parties (label, confirmation_email) values ('Test Party A', 'party-a@example.test') returning id into pa;
+  insert into public.parties (label) values ('Test Party A') returning id into pa;
   insert into public.parties (label) values ('Test Party B') returning id into pb;
 
-  insert into public.guests (party_id, first_name, last_name, email, phone, sort_order)
-    values (pa, 'Zyxwa', 'Qwertyson', 'a1-secret@example.test', '+1 555-9999', 0) returning id into a1;
+  insert into public.guests (party_id, first_name, last_name, phone, sort_order)
+    values (pa, 'Zyxwa', 'Qwertyson', '+1 555-9999', 0) returning id into a1;
   insert into public.guests (party_id, first_name, last_name, sort_order)
     values (pa, 'Zyxwb', 'Qwertyson', 1) returning id into a2;
   insert into public.guests (party_id, is_plus_one, plus_one_of, sort_order)
     values (pa, true, a1, 2) returning id into ap;
-  insert into public.guests (party_id, first_name, last_name, email, sort_order)
-    values (pb, 'Zyxwc', 'Asdfington', 'b1-secret@example.test', 0) returning id into b1;
+  insert into public.guests (party_id, first_name, last_name, sort_order)
+    values (pb, 'Zyxwc', 'Asdfington', 0) returning id into b1;
 
   insert into public.invitations (guest_id, event_id)
     values (a1, e1), (a1, e2), (a2, e1), (a2, e2), (ap, e1), (b1, e1);
@@ -150,7 +150,7 @@ begin
   select count(*) into n from public.rsvp_search('Zyxtwin Qwertyson');
   if n <> 3 then raise exception 'FAIL: expected search capped at 3, got %', n; end if;
 
-  -- Result shape is fixed: no email/phone/other-guest columns.
+  -- Result shape is fixed: no phone/other-guest columns.
   select pg_get_function_result('public.rsvp_search(text)'::regprocedure) into cols;
   if cols ~* 'email|phone|guest_id' then raise exception 'FAIL: rsvp_search exposes %', cols; end if;
 
@@ -174,19 +174,20 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- 4. rsvp_get_party: no emails/phones/notes leak
+-- 4. rsvp_get_party: no phones/notes leak; no email anywhere
 -- -----------------------------------------------------------------------------
 do $$
 declare j jsonb; s text;
 begin
   j := public.rsvp_get_party(current_setting('t.pa')::uuid);
   s := j::text;
-  if s like '%a1-secret@%' or s like '%party-a@%' or s like '%555-9999%' or s like '%"phone"%' or s like '%"notes"%' then
+  if s like '%555-9999%' or s like '%"phone"%' or s like '%"notes"%' then
     raise exception 'FAIL: rsvp_get_party leaks PII: %', s;
   end if;
   if s like '%Asdfington%' then raise exception 'FAIL: rsvp_get_party leaks another party'; end if;
-  if (j -> 'party' ->> 'has_email')::boolean is not true or j -> 'party' ->> 'email_hint' <> 'p***@example.test' then
-    raise exception 'FAIL: email hint wrong: %', j -> 'party';
+  if s ilike '%email%' then raise exception 'FAIL: rsvp_get_party still mentions email: %', s; end if;
+  if (j -> 'party' ->> 'has_phone')::boolean is not true or j -> 'party' ->> 'phone_hint' <> '••• 9999' then
+    raise exception 'FAIL: phone hint wrong: %', j -> 'party';
   end if;
   if jsonb_array_length(j -> 'events') <> 2 or jsonb_array_length(j -> 'guests') <> 3 then
     raise exception 'FAIL: unexpected party shape';
@@ -290,7 +291,7 @@ begin
   -- Happy path.
   r := public.rsvp_submit(pa, jsonb_build_object('responses', ok_responses, 'answers', ok_answers));
   if not (r ->> 'ok')::boolean or (r ->> 'is_update')::boolean or (r ->> 'attending')::int <> 2
-     or not (r ->> 'email_queued')::boolean then
+     or r::text ilike '%email%' then
     raise exception 'FAIL: happy path returned %', r;
   end if;
   -- Edit: plus-one now named and attending; a1 declines e2 so the meal answer must be dropped.
@@ -298,9 +299,8 @@ begin
     'guests', jsonb_build_array(jsonb_build_object('guest_id', ap, 'first_name', 'Plus', 'last_name', 'One')),
     'responses', jsonb_set(jsonb_set(ok_responses, '{4,status}', '"attending"'), '{1,status}', '"declined"'),
     'answers', jsonb_build_array(jsonb_build_object('question_id', q_room, 'value', false)),
-    -- An email in the payload must never replace the one on file (else anyone
-    -- could redirect a party's confirmation emails to themselves).
-    'email', 'attacker@example.test'));
+    -- A phone in the payload must never replace the one on file.
+    'phone', '+15550000000'));
   if not (r ->> 'is_update')::boolean or (r ->> 'attending')::int <> 3 then
     raise exception 'FAIL: update returned %', r;
   end if;
@@ -315,9 +315,6 @@ begin
   if exists (select 1 from public.answers where question_id = current_setting('t.q_meal')::uuid and party_id = pa) then
     raise exception 'FAIL: stale meal answer not removed after decline';
   end if;
-  if (select count(*) from public.email_outbox where party_id = pa and kind = 'confirmation' and status = 'queued') <> 1 then
-    raise exception 'FAIL: expected exactly one queued confirmation for two submits';
-  end if;
   if (select first_name from public.guests where id = current_setting('t.ap')::uuid) <> 'Plus' then
     raise exception 'FAIL: plus-one name not saved';
   end if;
@@ -327,16 +324,15 @@ begin
   if (select first_name from public.guests where id = current_setting('t.b1')::uuid) <> 'Zyxwc' then
     raise exception 'FAIL: other party was modified';
   end if;
-  if (select confirmation_email from public.parties where id = pa) <> 'party-a@example.test'
-     or exists (select 1 from public.email_outbox where to_email like '%attacker%') then
-    raise exception 'FAIL: submitted email overwrote the address on file';
+  if (select phone from public.guests where id = current_setting('t.a1')::uuid) <> '+1 555-9999' then
+    raise exception 'FAIL: submitted phone overwrote the number on file';
   end if;
   -- Rate limit: 30 submissions per party per hour (2 so far + 28 = 30; the next is refused).
   insert into public.activity_log (party_id, action, actor, detail)
   select pa, 'rsvp_updated', 'guest', '{"rate_test": true}' from generate_series(1, 28);
   perform pg_temp.expect_error(pa, '{}'::jsonb, 'TOO_MANY_REQUESTS', '31st submit in an hour');
   delete from public.activity_log where detail ->> 'rate_test' = 'true';
-  raise notice 'PASS 6: side effects (stale answers dropped, one email queued, log written, other party untouched, email not overwritten, rate limit)';
+  raise notice 'PASS 6: side effects (stale answers dropped, log written, other party untouched, phone not overwritten, rate limit)';
 
   -- Closed / past-deadline RSVPs are rejected server-side.
   update public.settings set rsvp_open = false;
@@ -524,96 +520,28 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- 13. Email outbox budget (Resend free tier: 100/day, reserve for confirmations)
+-- 13. Email is gone: no email tables, columns or functions remain (0012).
 -- -----------------------------------------------------------------------------
 reset role;
-delete from public.email_outbox;
-update public.settings set daily_email_limit = 100, daily_email_reserve = 20;
--- 70 already sent today, 1 sent yesterday (doesn't count)
-insert into public.email_outbox (kind, to_email, status, sent_at)
-select 'bulk', 'old' || g || '@example.test', 'sent', now() from generate_series(1, 70) g;
-insert into public.email_outbox (kind, to_email, status, sent_at)
-values ('bulk', 'yesterday@example.test', 'sent', now() - interval '2 days');
-insert into public.email_outbox (kind, to_email, created_at)
-select 'confirmation', 'c' || g || '@example.test', now() - interval '1 hour' + g * interval '1 second' from generate_series(1, 5) g;
-insert into public.email_outbox (kind, to_email, created_at)
-select 'bulk', 'b' || g || '@example.test', now() - interval '2 hours' from generate_series(1, 30) g;
-
-set local role authenticated;
-set local request.jwt.claims = '{"role": "authenticated", "email": "test-admin@example.test"}';
 do $$
-declare denied boolean := false;
+declare bad text;
 begin
-  -- Even admins can't claim/finish directly; only the edge function (service role).
-  begin perform public.claim_outbox('all', 10); exception when insufficient_privilege then denied := true; end;
-  if not denied then raise exception 'FAIL: authenticated can call claim_outbox'; end if;
-  if (public.admin_email_usage() ->> 'used_today')::int <> 70 then raise exception 'FAIL: usage %', public.admin_email_usage(); end if;
-end;
-$$;
-
-reset role;
-set local role service_role;
-do $$
-declare n_conf int; n_bulk int; ids uuid[];
-begin
-  -- budget = 100 - 70 = 30: all 5 confirmations, bulk only 30 - 5 - 20 reserve = 5
-  select count(*) filter (where kind = 'confirmation'), count(*) filter (where kind = 'bulk'), array_agg(id)
-    into n_conf, n_bulk, ids from public.claim_outbox('all', 100);
-  if n_conf <> 5 or n_bulk <> 5 then raise exception 'FAIL: first claim conf=% bulk=% (want 5/5)', n_conf, n_bulk; end if;
-
-  -- 'sending' rows count as used: now 80 used, budget 20, bulk gets 20-20 = 0
-  select count(*) into n_bulk from public.claim_outbox('all', 100);
-  if n_bulk <> 0 then raise exception 'FAIL: bulk ate into the confirmation reserve (%)', n_bulk; end if;
-
-  -- finish: 9 sent, 1 handed back (quota) — given-back rows don't count as an attempt
-  perform public.finish_outbox((select jsonb_agg(jsonb_build_object('id', x, 'status',
-            case when x = ids[1] then 'queued' else 'sent' end, 'uncount', x = ids[1], 'resend_id', 'r-' || x)) from unnest(ids) x));
-  if (select count(*) from public.email_outbox where status = 'sent' and sent_at > now() - interval '1 minute') <> 79 then
-    raise exception 'FAIL: finish_outbox did not mark rows sent';
+  select string_agg(table_name || '.' || column_name, ', ') into bad
+  from information_schema.columns
+  where table_schema in ('public', 'private') and column_name ilike '%email%' and table_name <> 'admins';
+  if bad is not null then raise exception 'FAIL: email columns remain: %', bad; end if;
+  if to_regclass('public.email_outbox') is not null or to_regclass('public.email_campaigns') is not null
+     or to_regclass('public.outbox_state') is not null then
+    raise exception 'FAIL: email tables remain';
   end if;
-  if (select attempts from public.email_outbox where id = ids[1]) <> 0 then raise exception 'FAIL: quota give-back counted as attempt'; end if;
-  -- A plain requeue (e.g. Resend 5xx) DOES count, so it can't retry forever.
-  update public.email_outbox set status = 'sending', attempts = 2 where id = ids[2];
-  perform public.finish_outbox(jsonb_build_array(jsonb_build_object('id', ids[2], 'status', 'queued', 'error', '500')));
-  if (select attempts from public.email_outbox where id = ids[2]) <> 2 then raise exception 'FAIL: 5xx requeue did not count as an attempt'; end if;
-  update public.email_outbox set status = 'sent', sent_at = now() where id = ids[2];
+  select string_agg(p.proname, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname in ('public', 'private') and (p.proname ilike '%email%' or p.proname ilike '%outbox%');
+  if bad is not null then raise exception 'FAIL: email functions remain: %', bad; end if;
+  raise notice 'PASS 13: no email tables, columns or functions remain';
 end;
 $$;
 
-reset role;
-insert into public.email_outbox (kind, to_email) select 'confirmation', 'late' || g || '@example.test' from generate_series(1, 30) g;
-set local role service_role;
-do $$
-declare n int;
-begin
-  -- 79 used, budget 21: confirmations may use ALL of it (ignoring the reserve); bulk is never touched in this mode
-  select count(*) into n from public.claim_outbox('confirmations', 100) where kind = 'confirmation';
-  if n <> 21 then raise exception 'FAIL: confirmations should use full budget, got %', n; end if;
-  if exists (select 1 from public.email_outbox where kind = 'bulk' and status = 'sending') then
-    raise exception 'FAIL: confirmations mode claimed bulk';
-  end if;
-  -- Budget exhausted: nothing more.
-  if exists (select 1 from public.claim_outbox('all', 100)) then raise exception 'FAIL: claimed past the daily limit'; end if;
-
-  -- Public trigger is rate limited.
-  if not coalesce(public.outbox_public_tick(), false) then raise exception 'FAIL: first public tick refused'; end if;
-  if coalesce(public.outbox_public_tick(), false) then raise exception 'FAIL: public tick not rate limited'; end if;
-end;
-$$;
-
-reset role;
--- Crash recovery: rows stuck in 'sending' for >10 min go back to the queue.
-update public.email_outbox set claimed_at = now() - interval '11 minutes' where status = 'sending';
-set local role service_role;
-do $$
-begin
-  perform public.claim_outbox('confirmations', 0);
-  if exists (select 1 from public.email_outbox where status = 'sending') then raise exception 'FAIL: stale rows not requeued'; end if;
-  raise notice 'PASS 13: outbox budget (reserve, confirmations first, sending counts, daily cap, crash recovery, public rate limit)';
-end;
-$$;
-
--- 14. Plus-ones for every family + required email (migration 0008).
+-- 14. Plus-ones for every family + required phone (0008, 0011).
 reset role;
 do $$
 declare pid uuid; g1 uuid; g2 uuid; po uuid; ev uuid; r jsonb;
@@ -633,7 +561,7 @@ begin
   if not exists (select 1 from public.invitations where guest_id = po and event_id = ev) then
     raise exception 'FAIL: plus-one did not follow host invitation';
   end if;
-  -- No email on file and none given -> EMAIL_REQUIRED (nothing saved).
+  -- No phone on file and none given -> PHONE_REQUIRED (nothing saved).
   set local role anon;
   perform pg_temp.expect_error(pid, jsonb_build_object('responses', jsonb_build_array(
     jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
@@ -645,7 +573,6 @@ begin
     jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
     jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'declined'))),
     'INVALID_PAYLOAD', 'phone without country code');
-  -- Email is optional; phone is enough.
   r := public.rsvp_submit(pid, jsonb_build_object('phone', '+1 (555) 010-9999', 'responses', jsonb_build_array(
     jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
     jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
@@ -665,7 +592,7 @@ begin
     raise exception 'FAIL: plus-one invitation not removed with host''s';
   end if;
   update public.settings set auto_plus_one = false;
-  raise notice 'PASS 14: auto plus-one per family, invitations follow host, phone required (email optional)';
+  raise notice 'PASS 14: auto plus-one per family, invitations follow host, phone required';
 end;
 $$;
 
