@@ -2,7 +2,7 @@
 // Read-only summary when RSVPs are closed.
 import { ApiError, type Api } from './api';
 import { h } from './dom';
-import { buildIcs, downloadFile, formatAnswer, formatDate, formatTimeRange, groupByDay } from './format';
+import { buildIcs, downloadFile, formatAnswer, formatDate, groupByDay } from './format';
 import {
   answerKey, applies, attendingEvents, buildPayload, eventQuestions, fieldId, guestById,
   COUNTRIES, guestName, guestQuestions, initState, partyQuestions, plusOnes, respKey, setBringing, validate,
@@ -348,7 +348,6 @@ export class RsvpApp {
         e.image_url ? h('img', { class: 'nd-event-img', src: e.image_url, alt: '', loading: 'lazy' }) : null,
         h('div', { class: 'nd-event-head' },
           h('h4', { class: 'nd-event-name', id: `nd-ev-${e.id}` }, e.name),
-          h('p', { class: 'nd-event-meta' }, formatTimeRange(e, tz), e.venue ? ` · ${e.venue}` : ''),
           e.attire ? h('p', { class: 'nd-event-meta' }, h('span', { class: 'nd-meta-label' }, 'Attire: '), e.attire) : null,
           e.description ? h('p', { class: 'nd-event-desc' }, e.description) : null,
         ),
@@ -609,7 +608,7 @@ export class RsvpApp {
       events.map((e) =>
         h('div', { class: 'nd-summary-event' },
           h('h4', { class: 'nd-summary-title' }, e.name,
-            h('span', { class: 'nd-muted' }, ` · ${formatDate(e.starts_at, tz)}, ${formatTimeRange(e, tz)}`)),
+            h('span', { class: 'nd-muted' }, ` · ${formatDate(e.starts_at, tz)}`)),
           h('ul', { class: 'nd-summary-guests' },
             visibleGuestIds(s, e.guest_ids).map((gid) => {
               const st = s.statuses.get(respKey(gid, e.id));
