@@ -4,9 +4,17 @@ import { csvToObjects, download, toCsv } from '../lib/csv';
 import { activeEventIds, guestName, guestStatus, isAttending, partyStatus, STATUS_LABEL } from '../lib/status';
 import { errorMessage, must, supabase } from '../lib/supabase';
 import { fmtDateTime, relativeTime } from '../lib/tz';
+import { contactsVcf, waLink, type WaSettings } from '../lib/whatsapp';
 import type { EventRow, GuestList, GuestRow, GuestStatus, ImportResult, PartyRow, QuestionRow, Side, Status } from '../lib/types';
 
-const loadList = () => must(supabase.rpc('admin_guest_list')) as Promise<GuestList>;
+type ListData = GuestList & { wa: WaSettings };
+const loadList = async (): Promise<ListData> => {
+  const [list, wa] = await Promise.all([
+    must(supabase.rpc('admin_guest_list')) as Promise<GuestList>,
+    must(supabase.from('settings').select('couple_names, rsvp_page_url, whatsapp_message').single()) as Promise<WaSettings>,
+  ]);
+  return { ...list, wa };
+};
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 type StatusFilter = 'all' | 'responded' | 'partial' | 'pending' | 'waiting';
@@ -62,6 +70,10 @@ export function Guests() {
         <div className="row">
           <button className="btn" onClick={() => setModal('import')}>Import CSV</button>
           <button className="btn" onClick={() => exportCsv(data)}>Export CSV</button>
+          <button className="btn" onClick={() => {
+            const { vcf, count } = contactsVcf(data.parties);
+            if (count) download('wedding-guests.vcf', vcf, 'text/vcard;charset=utf-8');
+          }} title="Save everyone’s number to your phone, then make a WhatsApp broadcast list">Phone contacts (.vcf)</button>
           <button className="btn btn-primary" onClick={() => setModal('add')}>Add family</button>
         </div>
       </div>
@@ -96,7 +108,7 @@ export function Guests() {
       <p className="muted small">{rows.length} {rows.length === 1 ? 'family' : 'families'} · {guestCount} guests</p>
 
       {view === 'followup' ? (
-        <FollowUp parties={rows.map((r) => r.p)} statuses={new Map(rows.map((r) => [r.p.id, r.st]))} />
+        <FollowUp parties={rows.map((r) => r.p)} statuses={new Map(rows.map((r) => [r.p.id, r.st]))} wa={data.wa} />
       ) : (
         <div className="table-wrap card flush">
           <table className="table parties">
@@ -121,7 +133,7 @@ export function Guests() {
 }
 
 function PartyRowView({ party: p, status, attending, open, onToggle, data, reload }: {
-  party: PartyRow; status: GuestStatus; attending: number; open: boolean; onToggle: () => void; data: GuestList; reload: () => Promise<void>;
+  party: PartyRow; status: GuestStatus; attending: number; open: boolean; onToggle: () => void; data: ListData; reload: () => Promise<void>;
 }) {
   return (
     <>
@@ -152,7 +164,7 @@ function PartyRowView({ party: p, status, attending, open, onToggle, data, reloa
 
 // ---- family detail ---------------------------------------------------------------
 
-function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: GuestList; reload: () => Promise<void> }) {
+function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: ListData; reload: () => Promise<void> }) {
   const act = useAction();
   const { ask, dialog } = useConfirm();
   const [form, setForm] = useState({ side: p.side, tags: p.tags.join(', '), confirmation_email: p.confirmation_email ?? '', notes: p.notes ?? '' });
@@ -204,6 +216,7 @@ function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: GuestL
         <label className="field span-2"><span>Notes (admins only)</span><textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         <div className="row span-2">
           <button className="btn btn-primary btn-sm" disabled={!dirty}>Save details</button>
+          <WaButton party={p} wa={data.wa} />
           <button type="button" className="btn btn-sm btn-danger-outline" onClick={deleteParty}>Delete family</button>
           <span className="muted small">{p.external_key && <>Import key: <code>{p.external_key}</code> · </>}Created {fmtDateTime(p.created_at, 'UTC')} UTC</span>
         </div>
@@ -397,7 +410,7 @@ function PartyAnswers({ party: p, questions, events }: { party: PartyRow; questi
 
 // ---- follow-up ----------------------------------------------------------------------
 
-function FollowUp({ parties, statuses }: { parties: PartyRow[]; statuses: Map<string, GuestStatus> }) {
+function FollowUp({ parties, statuses, wa }: { parties: PartyRow[]; statuses: Map<string, GuestStatus>; wa: WaSettings }) {
   const contacts = (p: PartyRow) => {
     const emails = [p.confirmation_email, ...p.guests.map((g) => g.email)].filter((e): e is string => !!e);
     return { emails: [...new Set(emails)], phones: [...new Set(p.guests.map((g) => g.phone).filter((x): x is string => !!x))] };
@@ -407,6 +420,7 @@ function FollowUp({ parties, statuses }: { parties: PartyRow[]; statuses: Map<st
   const noContact = parties.filter((p) => !contacts(p).emails.length && !contacts(p).phones.length);
   return (
     <div className="stack">
+      <p className="muted small">Tap <strong>WhatsApp</strong> to open a chat with the reminder already written, then press send. Change the message in Settings.</p>
       <div className="row">
         <CopyButton text={allEmails.join(', ')} label={`Copy ${allEmails.length} emails`} />
         <CopyButton text={allPhones.join('\n')} label={`Copy ${allPhones.length} phone numbers`} />
@@ -429,7 +443,10 @@ function FollowUp({ parties, statuses }: { parties: PartyRow[]; statuses: Map<st
                   <td><Badge kind={st}>{STATUS_LABEL[st]}</Badge></td>
                   <td>{c.emails.length ? c.emails.map((e) => <div key={e}><a href={`mailto:${e}`}>{e}</a></div>) : <span className="muted">none</span>}</td>
                   <td>{c.phones.length ? c.phones.map((x) => <div key={x}><a href={`tel:${x}`}>{x}</a></div>) : <span className="muted">none</span>}</td>
-                  <td><CopyButton text={[...c.emails, ...c.phones].join(', ')} /></td>
+                  <td className="row nowrap">
+                    <WaButton party={p} wa={wa} />
+                    <CopyButton text={[...c.emails, ...c.phones].join(', ')} />
+                  </td>
                 </tr>
               );
             })}
@@ -672,4 +689,10 @@ function exportCsv(data: GuestList) {
     ];
   }));
   download(`guests-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(header, rows));
+}
+
+function WaButton({ party, wa }: { party: PartyRow; wa: WaSettings }) {
+  const href = waLink(party, wa);
+  if (!href) return <span className="muted small">No phone</span>;
+  return <a className="btn btn-sm btn-wa" href={href} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${party.label}`}>WhatsApp</a>;
 }

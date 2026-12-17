@@ -5,7 +5,7 @@ import { h } from './dom';
 import { buildIcs, downloadFile, formatAnswer, formatDate, formatTimeRange, groupByDay } from './format';
 import {
   answerKey, applies, attendingEvents, buildPayload, eventQuestions, fieldId, guestById,
-  guestName, guestQuestions, initState, partyQuestions, plusOnes, respKey, setBringing, validate,
+  COUNTRIES, guestName, guestQuestions, initState, partyQuestions, plusOnes, respKey, setBringing, validate,
   visibleGuestIds, type FormState,
 } from './logic';
 import { renderQuestion } from './questions';
@@ -30,6 +30,7 @@ function errorText(e: unknown): string {
     case 'INVALID_ANSWER':
     case 'PLUS_ONE_NAME_REQUIRED':
     case 'EMAIL_REQUIRED':
+    case 'PHONE_REQUIRED':
       return e.detail || 'Please check your answers.';
     default:
       return 'Something went wrong. Please try again.';
@@ -389,17 +390,34 @@ export class RsvpApp {
 
     const emailInput = h('input', {
       id: fieldId.email, class: 'nd-input', type: 'email', autocomplete: 'email', maxlength: 254, value: s.email,
-      required: true, 'aria-required': 'true',
-      'aria-describedby': 'nd-email-help',
     });
     emailInput.addEventListener('input', () => (s.email = emailInput.value));
-    const emailBlock = s.data.party.has_email
-      ? h('p', { class: 'nd-muted' }, `We’ll send wedding updates to ${s.data.party.email_hint}.`)
-      : h('div', { class: 'nd-field' },
-          h('label', { class: 'nd-label', for: fieldId.email }, 'Your email', h('span', { class: 'nd-req', 'aria-hidden': 'true' }, ' *')),
-          h('p', { class: 'nd-help', id: 'nd-email-help' }, 'We’ll use this to send you wedding updates.'),
-          emailInput,
-        );
+    const phoneInput = h('input', {
+      id: fieldId.phone, class: 'nd-input', type: 'tel', autocomplete: 'tel-national', inputmode: 'tel', maxlength: 24,
+      value: s.phone, required: true, 'aria-required': 'true', 'aria-describedby': 'nd-phone-help',
+    });
+    phoneInput.addEventListener('input', () => (s.phone = phoneInput.value));
+    const countrySelect = h('select', { id: 'nd-country', class: 'nd-input nd-country', 'aria-label': 'Country code' },
+      COUNTRIES.map((c) => h('option', { value: c.code, selected: c.code === s.country }, c.label)));
+    countrySelect.addEventListener('change', () => {
+      s.country = countrySelect.value;
+      phoneInput.placeholder = s.country ? '' : '+52 55 1234 5678';
+    });
+    const p = s.data.party;
+    const contactBlock = h('div', null,
+      h('h3', { class: 'nd-h3' }, 'How can we reach you?'),
+      p.has_phone
+        ? h('p', { class: 'nd-muted' }, `We’ll send wedding updates on WhatsApp to the number ending ${(p.phone_hint ?? '').replace(/\D/g, '')}.`)
+        : h('div', { class: 'nd-field' },
+            h('label', { class: 'nd-label', for: fieldId.phone }, 'Phone number (WhatsApp)', h('span', { class: 'nd-req', 'aria-hidden': 'true' }, ' *')),
+            h('p', { class: 'nd-help', id: 'nd-phone-help' }, 'We’ll send wedding updates here on WhatsApp.'),
+            h('div', { class: 'nd-phone-row' }, countrySelect, phoneInput),
+          ),
+      p.has_email ? null : h('div', { class: 'nd-field' },
+        h('label', { class: 'nd-label', for: fieldId.email }, 'Email (optional)'),
+        emailInput,
+      ),
+    );
 
     const review = () => {
       const errors = validate(s);
@@ -468,7 +486,7 @@ export class RsvpApp {
         ),
         guestSection,
         partySection,
-        h('section', { class: 'nd-section' }, emailBlock),
+        h('section', { class: 'nd-section' }, contactBlock),
         errorBox,
         h('div', { class: 'nd-actions' },
           h('button', { type: 'button', class: 'nd-btn nd-btn-primary', onclick: review }, 'Review RSVP'),
@@ -503,6 +521,10 @@ export class RsvpApp {
           const [guest_id, event_id] = k.split('|');
           return { guest_id, event_id, status: st };
         });
+        if (this.lastResult.phone_hint) {
+          s.data.party.has_phone = true;
+          s.data.party.phone_hint = this.lastResult.phone_hint;
+        }
         if (this.lastResult.email_hint) {
           s.data.party.has_email = true;
           s.data.party.email_hint = this.lastResult.email_hint;

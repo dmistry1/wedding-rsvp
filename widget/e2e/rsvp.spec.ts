@@ -17,6 +17,8 @@ async function choose(page: Page, eventName: string, guest: string, choice: 'Att
   await event(page, eventName).getByRole('radiogroup', { name: guest }).getByText(choice, { exact: true }).click();
 }
 
+const fillPhone = (page: Page, n = '555 010 1234') => page.getByLabel('Phone number (WhatsApp)').fill(n);
+
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', (e) => {
     throw e;
@@ -74,7 +76,8 @@ test('full flow: pending party with an unnamed plus-one', async ({ page }) => {
   // The plus-one is one "Bringing a guest?" question, not a row per event.
   await expect(page.getByRole('radiogroup', { name: 'Guest of Rajesh' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Review RSVP' }).click();
-  await expect(page.getByText('3 things to fix:')).toBeVisible();
+  await expect(page.getByText('4 things to fix:')).toBeVisible();
+  await expect(page.getByText('Please add your phone number')).toBeVisible();
   await expect(page.getByText('Please let us know if you’re bringing a guest')).toBeVisible();
   await expect(page.getByText(/Please respond for Rajesh Patel — Ceremony/)).toBeVisible();
 
@@ -103,6 +106,7 @@ test('full flow: pending party with an unnamed plus-one', async ({ page }) => {
   await page.getByLabel('Dietary restrictions or allergies').first().fill('No mushrooms');
   await page.getByLabel('Song request').fill('Kala Chashma');
 
+  await fillPhone(page);
   await page.getByRole('button', { name: 'Review RSVP' }).click();
   await expect(page.getByRole('heading', { name: 'Review your RSVP' })).toBeFocused();
   await expect(page.getByText('Kala Chashma')).toBeVisible();
@@ -149,34 +153,41 @@ test('declining everything skips attending-only questions', async ({ page }) => 
   await expect(page.getByText('A few more details')).toBeVisible(); // message to the couple still shown
   await expect(page.getByRole('group', { name: /room block/ })).toHaveCount(0);
   await page.getByLabel('Message to the couple').fill('Sending love!');
+  await fillPhone(page);
   await page.getByRole('button', { name: 'Review RSVP' }).click();
   await page.getByRole('button', { name: 'Submit RSVP' }).click();
   await expect(page.getByText('Your RSVP is saved. You’ll be missed!')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add my events to calendar' })).toHaveCount(0);
 });
 
-test('party with no email can add one', async ({ page }) => {
+test('phone is required (with country code), email is optional', async ({ page }) => {
+  await sql(`update guests set phone = null where first_name = 'Linh'`);
   await search(page, 'Linh Nguyen');
   await choose(page, 'Ceremony', 'Linh Nguyen', 'Attending');
   await choose(page, 'Reception', 'Linh Nguyen', 'Not attending');
   await page.getByRole('group', { name: /room block/ }).getByText('No').click();
-  const email = page.getByLabel('Your email');
   await page.getByRole('button', { name: 'Review RSVP' }).click();
-  await expect(page.getByText('Please add your email address')).toBeVisible();
-  await email.fill('not-an-email');
+  await expect(page.getByText('Please add your phone number')).toBeVisible();
+  await expect(page.getByText(/email/i).filter({ hasText: 'Please' })).toHaveCount(0);   // email not required
+  await fillPhone(page, '12345');
+  await page.getByRole('button', { name: 'Review RSVP' }).click();
+  await expect(page.getByText(/That phone number doesn’t look right/)).toBeVisible();
+  await page.getByLabel('Country code').selectOption('+91');
+  await fillPhone(page, '098765 43210');
+  await page.getByLabel('Email (optional)').fill('not-an-email');
   await page.getByRole('button', { name: 'Review RSVP' }).click();
   await expect(page.getByText('That email address doesn’t look right')).toBeVisible();
-  await email.fill('linh@example.org');
+  await page.getByLabel('Email (optional)').fill('');
   await page.getByRole('button', { name: 'Review RSVP' }).click();
-  // After a submit that queued an email, the widget nudges the email function
-  // (anon key only; it can just send already-queued confirmations).
-  const kick = page.waitForRequest((r) => r.url().endsWith('/functions/v1/process-outbox') && r.method() === 'POST');
-  await page.route('**/functions/v1/process-outbox', (r) => r.fulfill({ json: { ok: true } }));
   await page.getByRole('button', { name: 'Submit RSVP' }).click();
   await expect(page.getByRole('heading', { name: 'Thank you!' })).toBeVisible();
-  await expect(page.getByText(/confirmation/i)).toHaveCount(0);
-  const req = await kick;
-  expect(req.headers()['authorization']).toBeUndefined();
+  const rows = await sql<{ phone: string }>(`select g.phone from guests g where g.first_name = 'Linh'`);
+  expect(rows[0].phone).toBe('+919876543210');
+  // Next visit: the number is on file (masked), not asked again.
+  await page.reload();
+  await search(page, 'Linh Nguyen');
+  await expect(page.getByText('We’ll send wedding updates on WhatsApp to the number ending 3210.')).toBeVisible();
+  await expect(page.getByLabel('Phone number (WhatsApp)')).toHaveCount(0);
 });
 
 test('deep link from email opens the party directly', async ({ page }) => {
@@ -307,6 +318,7 @@ test('"No" hides the plus-one and declines them everywhere', async ({ page }) =>
     and g.party_id = p.id and p.label = 'Rajesh Patel'`);
   await sql(`update guests g set first_name = null, last_name = null from parties p where g.party_id = p.id
     and p.label = 'Rajesh Patel' and g.is_plus_one`);
+  await sql(`update guests g set phone = null from parties p where g.party_id = p.id and p.label = 'Rajesh Patel'`);
   await search(page, 'Rajesh Patel');
   const group = page.getByRole('radiogroup', { name: 'Bringing a guest?' });
   await group.getByText('Yes', { exact: true }).click();
@@ -316,6 +328,7 @@ test('"No" hides the plus-one and declines them everywhere', async ({ page }) =>
   await expect(page.getByText('Who are you bringing?')).toHaveCount(0);
   await choose(page, 'Ceremony', 'Rajesh Patel', 'Not attending');
   await choose(page, 'Reception', 'Rajesh Patel', 'Not attending');
+  await fillPhone(page);
   await page.getByRole('button', { name: 'Review RSVP' }).click();
   await expect(page.getByRole('heading', { name: 'Review your RSVP' })).toBeFocused();
   await expect(page.getByText('Guest of Rajesh')).toHaveCount(0);   // unused plus-one not listed

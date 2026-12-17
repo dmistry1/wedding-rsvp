@@ -40,6 +40,7 @@ export interface Settings {
   contact_email: string | null; reply_to_email: string | null; rsvp_page_url: string | null;
   confirmation_email_enabled: boolean; confirmation_subject: string; confirmation_intro: string | null;
   daily_email_reserve: number; email_from: string | null; daily_email_limit: number;
+  whatsapp_message: string;
 }
 
 export interface EmailUsage {

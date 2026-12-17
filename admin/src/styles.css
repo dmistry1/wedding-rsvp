@@ -305,3 +305,7 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--primary)
 .progress { height: 8px; background: #eee6e0; border-radius: 999px; overflow: hidden; }
 .progress > div { height: 100%; background: var(--good); }
 .error-text { max-width: 320px; overflow-wrap: anywhere; }
+
+/* WhatsApp button */
+.btn-wa { background: #1f7a4d; border-color: #1f7a4d; color: #fff; text-decoration: none; }
+.btn-wa:hover { background: #17603c; }

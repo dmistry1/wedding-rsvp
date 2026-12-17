@@ -10,6 +10,8 @@ export interface FormState {
   names: Map<string, { first: string; last: string }>;    // plus-one names
   bringing: Map<string, boolean>;                         // plus-one id -> "bringing a guest?" (unset = not answered)
   email: string;
+  phone: string;                                          // as typed (national or +international)
+  country: string;                                        // dialling code, e.g. '+1', or '' = typed with +
 }
 
 export const respKey = (guestId: string, eventId: string) => `${guestId}|${eventId}`;
@@ -30,7 +32,7 @@ export function initState(data: PartyData): FormState {
     const mine = data.responses.filter((r) => r.guest_id === g.id);
     if (mine.length) bringing.set(g.id, mine.some((r) => r.status === 'attending') || !!g.first_name);
   }
-  return { data, statuses, answers, names, bringing, email: '' };
+  return { data, statuses, answers, names, bringing, email: '', phone: '', country: '+1' };
 }
 
 // ---- Plus-ones ("Bringing a guest?") ------------------------------------------
@@ -147,6 +149,7 @@ export const fieldId = {
   plusOne: (guestId: string) => `nd-po-${guestId}`,
   bringing: (guestId: string) => `nd-bring-${guestId}`,
   email: 'nd-email',
+  phone: 'nd-phone',
 };
 
 export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -179,9 +182,11 @@ export function validate(s: FormState): FormError[] {
       errors.push({ message: `${q.label}${who} is too long`, target: fieldId.answer(q.id, guestId, eventId) });
     }
   }
-  if (!s.data.party.has_email && !s.email.trim()) {
-    errors.push({ message: 'Please add your email address', target: fieldId.email });
-  } else if (s.email.trim() && !EMAIL_RE.test(s.email.trim())) {
+  if (!s.data.party.has_phone) {
+    if (!s.phone.trim()) errors.push({ message: 'Please add your phone number', target: fieldId.phone });
+    else if (!fullPhone(s)) errors.push({ message: 'That phone number doesn’t look right. Please include the area code.', target: fieldId.phone });
+  }
+  if (s.email.trim() && !EMAIL_RE.test(s.email.trim())) {
     errors.push({ message: 'That email address doesn’t look right', target: fieldId.email });
   }
   return errors;
@@ -209,7 +214,8 @@ export function buildPayload(s: FormState) {
     return { question_id: q.id, guest_id: guestId, event_id: eventId, value: isEmpty(v) ? null : v ?? null };
   });
   const email = s.email.trim();
-  return { responses, guests, answers, ...(email ? { email } : {}) };
+  const phone = s.data.party.has_phone ? null : fullPhone(s);
+  return { responses, guests, answers, ...(email ? { email } : {}), ...(phone ? { phone } : {}) };
 }
 
 /** Events at least one person in the party is attending (for the calendar). */
@@ -217,3 +223,33 @@ export const attendingEvents = (s: FormState): RsvpEvent[] => {
   const ids = partyAttending(s);
   return s.data.events.filter((e) => ids.includes(e.id));
 };
+
+// ---- Phone -----------------------------------------------------------------
+
+export const COUNTRIES: { code: string; label: string }[] = [
+  { code: '+1', label: 'US/CA +1' },
+  { code: '+91', label: 'India +91' },
+  { code: '+52', label: 'Mexico +52' },
+  { code: '+44', label: 'UK +44' },
+  { code: '+971', label: 'UAE +971' },
+  { code: '+61', label: 'Australia +61' },
+  { code: '', label: 'Other (+…)' },
+];
+
+/** The number in international form (+15551234567), or null if it can't be. */
+export function fullPhone(s: Pick<FormState, 'phone' | 'country'>): string | null {
+  const raw = s.phone.trim();
+  let digits = raw.replace(/\D/g, '');
+  let out: string;
+  if (raw.startsWith('+')) out = '+' + digits;
+  else if (raw.startsWith('00')) out = '+' + digits.slice(2);
+  else if (!s.country) return null;
+  else {
+    if (s.country === '+1' && digits.length === 11 && digits.startsWith('1')) digits = digits.slice(1);
+    if (s.country !== '+1') digits = digits.replace(/^0+/, '');   // drop a national trunk 0
+    out = s.country + digits;
+  }
+  if (!/^\+[1-9]\d{6,14}$/.test(out)) return null;
+  if (out.startsWith('+1') && out.length !== 12) return null;   // US/Canada: 10 digits
+  return out;
+}

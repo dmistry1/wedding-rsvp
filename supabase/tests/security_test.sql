@@ -639,19 +639,33 @@ begin
     jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
     jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
     jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'declined'))),
-    'EMAIL_REQUIRED', 'party without an email');
-  r := public.rsvp_submit(pid, jsonb_build_object('email', 'ana@example.com', 'responses', jsonb_build_array(
+    'PHONE_REQUIRED', 'party without a phone');
+  perform pg_temp.expect_error(pid, jsonb_build_object('phone', '555-1234', 'responses', jsonb_build_array(
+    jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
+    jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
+    jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'declined'))),
+    'INVALID_PAYLOAD', 'phone without country code');
+  -- Email is optional; phone is enough.
+  r := public.rsvp_submit(pid, jsonb_build_object('phone', '+1 (555) 010-9999', 'responses', jsonb_build_array(
     jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
     jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
     jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'declined'))));
-  if not (r ->> 'ok')::boolean then raise exception 'FAIL: submit with email returned %', r; end if;
+  if not (r ->> 'ok')::boolean or r ->> 'phone_hint' <> '••• 9999' then raise exception 'FAIL: submit with phone returned %', r; end if;
+  -- A later submit can't overwrite the number on file.
+  r := public.rsvp_submit(pid, jsonb_build_object('phone', '+15550000000', 'responses', jsonb_build_array(
+    jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
+    jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
+    jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'declined'))));
   reset role;
+  if (select phone from public.guests where id = g1) <> '+15550109999' then
+    raise exception 'FAIL: phone stored as %', (select phone from public.guests where id = g1);
+  end if;
   delete from public.invitations where guest_id = g1 and event_id = ev;
   if exists (select 1 from public.invitations where guest_id = po and event_id = ev) then
     raise exception 'FAIL: plus-one invitation not removed with host''s';
   end if;
   update public.settings set auto_plus_one = false;
-  raise notice 'PASS 14: auto plus-one per family, invitations follow host, email required';
+  raise notice 'PASS 14: auto plus-one per family, invitations follow host, phone required (email optional)';
 end;
 $$;
 

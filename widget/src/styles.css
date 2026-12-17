@@ -135,6 +135,8 @@ textarea.nd-input { resize: vertical; min-height: 96px; }
 .nd-input:focus { outline: none; border-color: var(--nd-color-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--nd-color-primary) 18%, transparent); }
 .nd-input[aria-invalid='true'] { border-color: var(--nd-color-error); }
 .nd-name-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.nd-phone-row { display: grid; grid-template-columns: minmax(0, 8.5em) 1fr; gap: 10px; }
+select.nd-input.nd-country { padding-right: 8px; }
 .nd-name-row .nd-field { margin-top: 0; }
 
 /* Pills = radio/checkbox styled as toggle buttons (real inputs underneath). */

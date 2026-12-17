@@ -149,6 +149,26 @@ test('follow-up list shows only parties still to respond', async ({ page }) => {
   await expect(page.getByRole('cell', { name: /Rajesh Patel/ })).toBeVisible();
   await expect(page.getByRole('cell', { name: /Shah Family/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Copy \d+ emails/ })).toBeEnabled();
+
+  // WhatsApp: a wa.me link with the reminder (and their RSVP link) typed in.
+  await sql(`update settings set rsvp_page_url = 'https://example.com/rsvp'`);
+  await sql(`update guests set phone = '(555) 010-2222' where first_name = 'Rajesh'`);
+  await page.reload();
+  await page.getByRole('tab', { name: /Follow-up/ }).click();
+  const wa = page.getByRole('link', { name: 'WhatsApp Rajesh Patel' });
+  const href = (await wa.getAttribute('href'))!;
+  expect(href).toMatch(/^https:\/\/wa\.me\/15550102222\?text=/);
+  const text = decodeURIComponent(href.split('text=')[1]);
+  expect(text).toMatch(/^Hi Rajesh! Just a reminder to RSVP/);
+  expect(text).toMatch(/https:\/\/example\.com\/rsvp#rsvp=[0-9a-f-]{36}$/);
+  await expect(page.getByRole('row', { name: /Rajesh Patel/ }).getByText('No phone')).toHaveCount(0);
+
+  // Phone contacts file for a WhatsApp broadcast list.
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Phone contacts (.vcf)' }).click()]);
+  const vcf = fs.readFileSync((await dl.path())!, 'utf8');
+  expect(vcf).toContain('BEGIN:VCARD');
+  expect(vcf).toContain('FN:Rajesh Patel\r\nTEL;TYPE=CELL:+15550102222');
+  expect(vcf.charCodeAt(0)).not.toBe(0xfeff);
 });
 
 test('events: edit time in venue timezone, reorder, hide', async ({ page }) => {
