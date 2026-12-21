@@ -462,7 +462,6 @@ export class RsvpApp {
     this.show(
       h('div', { class: 'nd-form' },
         h('div', { class: 'nd-card nd-intro' },
-          h('p', { class: 'nd-eyebrow' }, s.data.settings.couple_names),
           this.heading(`Welcome, ${greeting(s)}`),
           h('p', { class: 'nd-muted' },
             hasResponded ? 'We have your RSVP. Feel free to make changes below.' : 'We can’t wait to celebrate with you. Please let us know who can make it to each event.',
@@ -570,7 +569,6 @@ export class RsvpApp {
     const s = this.state!;
     this.show(
       h('div', { class: 'nd-card' },
-        h('p', { class: 'nd-eyebrow' }, s.data.settings.couple_names),
         this.heading(`Hi, ${greeting(s)}`),
         h('p', null, 'RSVPs are now closed.'),
         s.data.responses.length ? this.summary() : h('p', { class: 'nd-muted' }, 'We don’t have a response from you on file.'),
