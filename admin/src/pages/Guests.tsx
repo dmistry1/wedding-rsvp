@@ -534,15 +534,15 @@ function AddParty({ onClose, onAdded, events }: { onClose: () => void; onAdded: 
 
 // ---- CSV import / export -------------------------------------------------------------
 
-const TEMPLATE_HEADER = ['party_key', 'party_label', 'side', 'tags', 'notes', 'guest_key', 'first_name', 'last_name', 'phone', 'is_child', 'plus_one', 'events'];
+const TEMPLATE_HEADER = ['Family', 'First name', 'Last name', 'Phone', 'Events'];
 
 function templateCsv(events: EventRow[]) {
   const slugs = events.filter((e) => e.is_active).map((e) => e.slug);
-  const wedding = slugs.filter((s) => ['ceremony', 'reception'].includes(s)).join(';') || slugs.slice(-2).join(';');
+  const some = slugs.slice(-2).join(';');
   return toCsv(TEMPLATE_HEADER, [
-    ['example-family', 'The Example Family', 'bride', 'family;close', '', '', 'Asha', 'Example', '+1 555 0100', 'no', 'no', 'all'],
-    ['example-family', '', '', '', '', '', 'Kiran', 'Example', '', 'yes', 'no', 'all'],
-    ['sam-sample', 'Sam Sample & Guest', 'groom', 'friends', '', '', 'Sam', 'Sample', '+44 20 7946 0000', 'no', 'yes', wedding],
+    ['Example', 'Asha', 'Example', '+1 555 0100', ''],
+    ['Example', 'Kiran', 'Example', '', ''],
+    ['Sample', 'Sam', 'Sample', '+44 20 7946 0000', some],
   ]);
 }
 
@@ -574,9 +574,13 @@ function ImportModal({ events, onClose, onDone }: { events: EventRow[]; onClose:
     setFileName(file.name);
     setResult(null);
     const parsed = csvToObjects(await file.text());
-    const missing = ['party_key', 'first_name'].filter((h) => parsed.length && !(h in parsed[0]));
     if (!parsed.length) return setErr('That file has no rows.');
-    if (missing.length) return setErr(`Missing required column(s): ${missing.join(', ')}. Start from the template.`);
+    const cols = Object.keys(parsed[0]);
+    const missing = [
+      !['family', 'party_key'].some((c) => cols.includes(c)) && 'Family',
+      !cols.includes('first_name') && 'First name',
+    ].filter(Boolean);
+    if (missing.length) return setErr(`Missing column(s): ${missing.join(', ')}. Start from the template.`);
     setRows(parsed);
     await run(parsed, true);
   };
@@ -593,11 +597,12 @@ function ImportModal({ events, onClose, onDone }: { events: EventRow[]; onClose:
   return (
     <Modal title="Import guests from CSV" onClose={onClose} wide>
       <div className="stack">
-        <p>One row per guest. Rows with the same <code>party_key</code> form one party. Re-importing updates existing parties/guests (matched by <code>party_key</code> / <code>guest_key</code>); blank cells leave existing values alone. Guests missing from the file are not deleted.</p>
+        <p>One row per guest, with 5 columns: <strong>Family, First name, Last name, Phone, Events</strong>. Only Family and First name are required.</p>
         <ul className="small muted">
-          <li><code>events</code>: <code>all</code> or slugs separated by <code>;</code> ({events.map((e) => e.slug).join(', ')})</li>
-          <li><code>plus_one</code>: <code>yes</code> adds an unnamed plus-one invited to the same events</li>
-          <li><code>side</code>: bride / groom / both · <code>tags</code>: separated by <code>;</code></li>
+          <li><strong>Family</strong>: type the same word on every row of one family (e.g. <code>Mistry</code>). It only groups people; the name guests see is made from their names automatically.</li>
+          <li><strong>Phone</strong>: with the country code, e.g. <code>+1 555 123 4567</code>.</li>
+          <li><strong>Events</strong>: leave blank to invite to every event, or list codes separated by <code>;</code> ({events.map((e) => e.slug).join(', ')}).</li>
+          <li>Uploading again updates people already on the list (matched by name) instead of adding them twice. Nobody is deleted.</li>
         </ul>
         <div className="row">
           <button className="btn btn-sm" onClick={() => download('guest-import-template.csv', templateCsv(events))}>Download template</button>
@@ -625,8 +630,8 @@ function ImportModal({ events, onClose, onDone }: { events: EventRow[]; onClose:
               <summary>Preview first rows</summary>
               <div className="table-wrap">
                 <table className="table compact">
-                  <thead><tr><th>#</th>{TEMPLATE_HEADER.map((h) => <th key={h}>{h}</th>)}</tr></thead>
-                  <tbody>{rows.slice(0, 10).map((r, i) => <tr key={i}><td>{i + 1}</td>{TEMPLATE_HEADER.map((h) => <td key={h}>{r[h]}</td>)}</tr>)}</tbody>
+                  <thead><tr><th>#</th>{Object.keys(rows[0]).map((h) => <th key={h}>{h}</th>)}</tr></thead>
+                  <tbody>{rows.slice(0, 10).map((r, i) => <tr key={i}><td>{i + 1}</td>{Object.keys(rows[0]).map((h) => <td key={h}>{r[h]}</td>)}</tr>)}</tbody>
                 </table>
               </div>
             </details>

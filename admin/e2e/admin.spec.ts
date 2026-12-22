@@ -105,7 +105,9 @@ test('CSV import: preview, errors block, then import', async ({ page }) => {
   const dlg = page.getByRole('dialog');
 
   const [tpl] = await Promise.all([page.waitForEvent('download'), dlg.getByRole('button', { name: 'Download template' }).click()]);
-  expect(fs.readFileSync((await tpl.path())!, 'utf8')).toContain('party_key,party_label,side');
+  const tplText = fs.readFileSync((await tpl.path())!, 'utf8');
+  expect(tplText).toContain('Family,First name,Last name,Phone,Events');
+  expect(tplText).toContain(',+1 555 0100,'); // phone not turned into '+1...
 
   const bad = 'party_key,party_label,first_name,last_name,events\nnew-fam,New Family,Ana,Lopez,ceremony;nope\n';
   await dlg.locator('input[type=file]').setInputFiles({ name: 'bad.csv', mimeType: 'text/csv', buffer: Buffer.from(bad) });
@@ -128,6 +130,27 @@ test('CSV import: preview, errors block, then import', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Ana & Leo López', exact: true })).toBeVisible();
   const g = await sql<{ n: string }>(`select count(*) n from guests g join parties p on p.id = g.party_id where p.external_key = 'new-fam'`);
   expect(g[0].n).toBe('3');
+});
+
+test('CSV import: simple 5-column format, blank events = all, re-upload updates', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Guests' }).click();
+  await page.getByRole('button', { name: 'Import CSV' }).click();
+  const dlg = page.getByRole('dialog');
+  const csv = ['Family,First name,Last name,Phone,Events', 'Zubair,Omar,Zubair,+971 50 123 4567,', 'Zubair,Hana,Zubair,,'].join('\n');
+  await dlg.locator('input[type=file]').setInputFiles({ name: 'simple.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await expect(dlg.getByText('1 new parties, 0 updated')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Import 2 rows' }).click();
+  await expect(page.getByText('Imported 2 rows')).toBeVisible();
+  const [{ n, ev }] = await sql<{ n: string; ev: string }>(`select count(distinct g.id) n, count(i.id) ev from guests g
+    join parties p on p.id = g.party_id left join invitations i on i.guest_id = g.id where p.label = 'Omar & Hana Zubair'`);
+  const [{ active }] = await sql<{ active: string }>(`select count(*) active from events where is_active`);
+  expect(n).toBe('2');
+  expect(Number(ev)).toBe(2 * Number(active));
+
+  await page.getByRole('button', { name: 'Import CSV' }).click();
+  await dlg.locator('input[type=file]').setInputFiles({ name: 'simple.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await expect(dlg.getByText('0 new guests, 2 updated, 0 plus-ones added')).toBeVisible();
 });
 
 test('CSV export has a column per event and per question', async ({ page }) => {

@@ -453,7 +453,7 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"role": "authenticated", "email": "test-admin@example.test"}';
 do $$
-declare d jsonb; ev jsonb; res jsonb; n int; got text;
+declare d jsonb; ev jsonb; res jsonb; n int; got text; pid uuid;
 begin
   d := public.admin_dashboard();
   select x into ev from jsonb_array_elements(d -> 'events') x where x ->> 'name' = 'Test E1';
@@ -497,6 +497,35 @@ begin
     jsonb_build_object('party_key', 'zz-import', 'first_name', 'Imp', 'last_name', 'One', 'phone', '+1 555-0000')), false);
   if (res ->> 'guests_updated')::int <> 1 or (res ->> 'guests_created')::int <> 0 then
     raise exception 'FAIL: re-import duplicated: %', res;
+  end if;
+
+  -- Simple format: "family" groups rows; admin-added families/guests are
+  -- matched by guest name; blank events = every active event.
+  insert into public.parties (label) values ('placeholder') returning id into pid;
+  insert into public.guests (party_id, first_name, last_name, sort_order) values (pid, 'Sim', 'Old', 1);
+  res := public.admin_import(jsonb_build_array(
+    jsonb_build_object('family', 'Sims', 'first_name', 'Sim', 'last_name', 'Old', 'phone', '+1 555 0101'),
+    jsonb_build_object('family', 'sims', 'first_name', 'Sim', 'last_name', 'New'),
+    jsonb_build_object('family', 'Bran', 'first_name', 'Bran', 'last_name', 'Zz', 'events', 'zz-test-e2')), false);
+  if not (res ->> 'applied')::boolean or (res ->> 'parties_created')::int <> 1 or (res ->> 'parties_updated')::int <> 1
+     or (res ->> 'guests_created')::int <> 2 or (res ->> 'guests_updated')::int <> 1 then
+    raise exception 'FAIL: simple import counts: %', res;
+  end if;
+  if (select count(*) from public.guests where party_id = pid and not is_plus_one) <> 2
+     or (select label from public.parties where id = pid) <> 'Sim Old & Sim New'
+     or (select phone from public.guests where party_id = pid and last_name = 'Old') <> '+1 555 0101' then
+    raise exception 'FAIL: simple import duplicated an admin-added family or guest';
+  end if;
+  if (select count(*) from public.invitations i join public.guests g on g.id = i.guest_id
+      where g.party_id = pid and g.last_name = 'New')
+     <> (select count(*) from public.events where is_active)
+     or (select count(*) from public.invitations i join public.guests g on g.id = i.guest_id
+         where g.first_name = 'Bran') <> 1 then
+    raise exception 'FAIL: simple import events (blank = all, listed = only those)';
+  end if;
+  res := public.admin_import(jsonb_build_array(jsonb_build_object('first_name', 'Nofam')), true);
+  if (res -> 'errors' -> 0 ->> 'message') <> 'Family is required' then
+    raise exception 'FAIL: missing family not reported: %', res;
   end if;
 
   -- Admin RSVP override is logged as admin_edit with the admin's email.

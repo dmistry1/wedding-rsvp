@@ -247,25 +247,24 @@ cd admin && npx playwright test     # 10 browser tests on a throwaway DB
 
 ### CSV import format
 
-One row per guest. Download the template from **Guests → Import CSV**.
+One row per guest, 5 columns. Download the template from **Guests → Import CSV**.
 
 | Column | Notes |
 |---|---|
-| `party_key` * | Stable id for the party, e.g. `shah-family`. Rows with the same key form one party. |
-| `party_label` * | Required the first time a party appears. |
-| `side` | `bride` / `groom` / `both` |
-| `tags` | Separated by `;` |
-| `notes` | Optional |
-| `guest_key` | Optional stable id; defaults to `party_key:first-last` |
-| `first_name` *, `last_name`, `phone` | Phone with country code, e.g. `+91 98765 43210` (10-digit numbers without one are treated as US) |
-| `is_child` | `yes` / `no` |
-| `plus_one` | `yes` adds an unnamed plus-one invited to the same events |
-| `events` | `all` or event slugs separated by `;` |
+| `Family` * | Same value on every row of one family, e.g. `Mistry`. It only groups rows; the family's name is generated from its guests. |
+| `First name` * | |
+| `Last name` | |
+| `Phone` | With country code, e.g. `+91 98765 43210` |
+| `Events` | Blank = every event. Or event slugs separated by `;` |
+
+Families and guests already added in the admin are matched by guest name, so they aren't duplicated.
+
+The original columns still work as optional extras: `party_key` (instead of `Family`), `side`, `tags`, `notes`, `guest_key`, `is_child` (`yes`/`no`) and `plus_one` (`yes` adds an unnamed plus-one invited to the same events).
 
 How an import behaves:
 - Every import shows a **preview first**, and nothing is saved until you click Import.
 - Any error means nothing is imported.
-- Re-importing updates existing parties and guests, matched by their keys.
+- Re-importing updates existing families and guests instead of adding them twice.
 - Blank cells leave existing values unchanged.
 - Guests missing from the file are never deleted.
 - Invitations that already have a response are never removed.

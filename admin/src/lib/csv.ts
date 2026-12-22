@@ -46,7 +46,8 @@ const cell = (v: unknown) => {
   const s = v === null || v === undefined ? '' : String(v);
   // Neutralise formula-looking values so spreadsheets don't execute them
   // (guest-entered text ends up in exports).
-  const safe = /^[=+\-@\t]/.test(s) && !/^-?\d/.test(s) ? `'${s}` : s;
+  // Phone numbers like "+1 555 0100" are left alone.
+  const safe = /^[=+\-@\t]/.test(s) && !/^-?\d/.test(s) && !/^\+[\d\s().-]+$/.test(s) ? `'${s}` : s;
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
