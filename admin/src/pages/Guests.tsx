@@ -556,6 +556,8 @@ function fillSide(rows: Record<string, string>[]) {
 
 function ImportModal({ events, onClose, onDone }: { events: EventRow[]; onClose: () => void; onDone: () => void }) {
   const [rows, setRows] = useState<Record<string, string>[] | null>(null);
+  const [lines, setLines] = useState<number[]>([]); // spreadsheet row number of each row
+  const [skipped, setSkipped] = useState(0);
   const [fileName, setFileName] = useState('');
   const [result, setResult] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -581,11 +583,17 @@ function ImportModal({ events, onClose, onDone }: { events: EventRow[]; onClose:
     if (!file) return;
     setFileName(file.name);
     setResult(null);
-    const parsed = csvToObjects(await file.text());
+    let parsed = csvToObjects(await file.text());
     if (!parsed.length) return setErr('That file has no rows.');
+    // Plus-one rows (e.g. from an Export CSV) have no name; plus-ones are made automatically.
+    const keep = parsed.map((r, i) => ({ r, line: i + 2 })).filter(({ r }) => !/^(y|yes|true|1)$/i.test(r.is_plus_one ?? ''));
+    setSkipped(parsed.length - keep.length);
+    setLines(keep.map((k) => k.line));
+    parsed = keep.map((k) => k.r);
+    if (!parsed.length) return setErr('That file has no guest rows.');
     const cols = Object.keys(parsed[0]);
     const missing = [
-      !['family', 'party_key'].some((c) => cols.includes(c)) && 'Family',
+      !['family', 'party_key', 'party_label'].some((c) => cols.includes(c)) && 'Family',
       !cols.includes('first_name') && 'First name',
     ].filter(Boolean);
     if (missing.length) return setErr(`Missing column(s): ${missing.join(', ')}. Start from the template.`);
@@ -620,7 +628,7 @@ function ImportModal({ events, onClose, onDone }: { events: EventRow[]; onClose:
             Choose CSV…
             <input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0])} />
           </label>
-          {fileName && <span className="muted small">{fileName}{rows && ` · ${rows.length} rows`}</span>}
+          {fileName && <span className="muted small">{fileName}{rows && ` · ${rows.length} rows`}{skipped > 0 && ` (${skipped} plus-one rows skipped)`}</span>}
         </div>
         {err && <p className="error" role="alert">{err}</p>}
         {busy && <div className="loading"><span className="spinner" /> Checking…</div>}
@@ -634,14 +642,14 @@ function ImportModal({ events, onClose, onDone }: { events: EventRow[]; onClose:
                 <li>{result.invitations_added} invitations added, {result.invitations_removed} removed</li>
               </ul>
             </div>
-            {result.errors.length > 0 && <Issues title="Errors" items={result.errors} />}
-            {result.warnings.length > 0 && <Issues title="Warnings" items={result.warnings} />}
+            {result.errors.length > 0 && <Issues title="Errors" items={result.errors} lines={lines} />}
+            {result.warnings.length > 0 && <Issues title="Warnings" items={result.warnings} lines={lines} />}
             <details>
               <summary>Preview first rows</summary>
               <div className="table-wrap">
                 <table className="table compact">
-                  <thead><tr><th>#</th>{Object.keys(rows[0]).map((h) => <th key={h}>{h}</th>)}</tr></thead>
-                  <tbody>{rows.slice(0, 10).map((r, i) => <tr key={i}><td>{i + 1}</td>{Object.keys(rows[0]).map((h) => <td key={h}>{r[h]}</td>)}</tr>)}</tbody>
+                  <thead><tr><th>Row</th>{Object.keys(rows[0]).map((h) => <th key={h}>{h}</th>)}</tr></thead>
+                  <tbody>{rows.slice(0, 10).map((r, i) => <tr key={i}><td>{lines[i] ?? i + 2}</td>{Object.keys(rows[0]).map((h) => <td key={h}>{r[h]}</td>)}</tr>)}</tbody>
                 </table>
               </div>
             </details>
@@ -656,11 +664,11 @@ function ImportModal({ events, onClose, onDone }: { events: EventRow[]; onClose:
   );
 }
 
-function Issues({ title, items }: { title: string; items: { row: number; message: string }[] }) {
+function Issues({ title, items, lines }: { title: string; items: { row: number; message: string }[]; lines: number[] }) {
   return (
     <div>
       <h3>{title}</h3>
-      <ul className="issues">{items.slice(0, 50).map((x, i) => <li key={i}>Row {x.row + 1}: {x.message}</li>)}</ul>
+      <ul className="issues">{items.slice(0, 50).map((x, i) => <li key={i}>Row {lines[x.row - 1] ?? x.row + 1}: {x.message}</li>)}</ul>
       {items.length > 50 && <p className="muted small">…and {items.length - 50} more</p>}
     </div>
   );

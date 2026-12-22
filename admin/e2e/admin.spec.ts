@@ -153,6 +153,12 @@ test('CSV import: simple 5-column format, blank events = all, re-upload updates'
   await page.getByRole('button', { name: 'Import CSV' }).click();
   await dlg.locator('input[type=file]').setInputFiles({ name: 'simple.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await expect(dlg.getByText('0 new guests, 2 updated, 0 plus-ones added')).toBeVisible();
+
+  // An Export CSV re-uploaded: plus-one rows (no name) are skipped; row numbers match the sheet.
+  const exp = ['party_label,first_name,last_name,is_plus_one,events', 'Zubair,Omar,Zubair,no,', 'Zubair,,,yes,', 'Zubair,Hana,Zubair,no,nope'].join('\n');
+  await dlg.locator('input[type=file]').setInputFiles({ name: 'export.csv', mimeType: 'text/csv', buffer: Buffer.from(exp) });
+  await expect(dlg.getByText('(1 plus-one rows skipped)')).toBeVisible();
+  await expect(dlg.getByText('Row 4: unknown event: nope')).toBeVisible();
 });
 
 test('CSV export has a column per event and per question', async ({ page }) => {
