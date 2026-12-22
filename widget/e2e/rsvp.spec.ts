@@ -48,12 +48,12 @@ test('hostile page CSS does not leak into the widget', async ({ page }) => {
   expect(footerFont).toMatch(/comic/i);
 });
 
-test('rejects one-word names and points to the couple when nothing matches', async ({ page }) => {
+test('rejects one-word names; a short not-found message when nothing matches', async ({ page }) => {
   await search(page, 'Patel');
   await expect(page.getByText('Please enter your first and last name.')).toBeVisible();
   await search(page, 'Nobody Atall');
   await expect(page.getByText(/couldn’t find an invitation/)).toBeVisible();
-  await expect(page.getByText('Still stuck? Please reach out to Nikhita & Deep directly.')).toBeVisible();
+  await expect(page.getByText(/as it appears on your invitation|Still stuck/)).toHaveCount(0);
   await expect(page.locator('a[href^="mailto:"]')).toHaveCount(0);
 });
 

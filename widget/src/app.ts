@@ -172,8 +172,7 @@ export class RsvpApp {
           }
           if (matches.length === 0) {
             msg.replaceChildren(
-              h('p', null, 'Hmm, we couldn’t find an invitation under that name. Please try the name as it appears on your invitation.'),
-              this.contactLine('Still stuck? Please') ?? '',
+              h('p', null, 'Hmm, we couldn’t find an invitation under that name.'),
             );
           } else {
             results.replaceChildren(this.renderMatches(matches));
