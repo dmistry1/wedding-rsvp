@@ -106,7 +106,7 @@ test('CSV import: preview, errors block, then import', async ({ page }) => {
 
   const [tpl] = await Promise.all([page.waitForEvent('download'), dlg.getByRole('button', { name: 'Download template' }).click()]);
   const tplText = fs.readFileSync((await tpl.path())!, 'utf8');
-  expect(tplText).toContain('Family,First name,Last name,Phone,Events');
+  expect(tplText).toContain('Family,Side,First name,Last name,Phone,Events');
   expect(tplText).toContain(',+1 555 0100,'); // phone not turned into '+1...
 
   const bad = 'party_key,party_label,first_name,last_name,events\nnew-fam,New Family,Ana,Lopez,ceremony;nope\n';
@@ -137,7 +137,7 @@ test('CSV import: simple 5-column format, blank events = all, re-upload updates'
   await page.getByRole('link', { name: 'Guests' }).click();
   await page.getByRole('button', { name: 'Import CSV' }).click();
   const dlg = page.getByRole('dialog');
-  const csv = ['Family,First name,Last name,Phone,Events', 'Zubair,Omar,Zubair,+971 50 123 4567,', 'Zubair,Hana,Zubair,,'].join('\n');
+  const csv = ['Family,Side,First name,Last name,Phone,Events', 'Zubair,,Omar,Zubair,+971 50 123 4567,', 'Zubair,Groom,Hana,Zubair,,'].join('\n');
   await dlg.locator('input[type=file]').setInputFiles({ name: 'simple.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await expect(dlg.getByText('1 new parties, 0 updated')).toBeVisible();
   await dlg.getByRole('button', { name: 'Import 2 rows' }).click();
@@ -147,6 +147,8 @@ test('CSV import: simple 5-column format, blank events = all, re-upload updates'
   const [{ active }] = await sql<{ active: string }>(`select count(*) active from events where is_active`);
   expect(n).toBe('2');
   expect(Number(ev)).toBe(2 * Number(active));
+  const [{ side }] = await sql<{ side: string }>(`select side from parties where label = 'Omar & Hana Zubair'`);
+  expect(side).toBe('groom'); // side on the 2nd row still applies to the family
 
   await page.getByRole('button', { name: 'Import CSV' }).click();
   await dlg.locator('input[type=file]').setInputFiles({ name: 'simple.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });

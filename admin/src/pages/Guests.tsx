@@ -534,16 +534,24 @@ function AddParty({ onClose, onAdded, events }: { onClose: () => void; onAdded: 
 
 // ---- CSV import / export -------------------------------------------------------------
 
-const TEMPLATE_HEADER = ['Family', 'First name', 'Last name', 'Phone', 'Events'];
+const TEMPLATE_HEADER = ['Family', 'Side', 'First name', 'Last name', 'Phone', 'Events'];
 
 function templateCsv(events: EventRow[]) {
   const slugs = events.filter((e) => e.is_active).map((e) => e.slug);
   const some = slugs.slice(-2).join(';');
   return toCsv(TEMPLATE_HEADER, [
-    ['Example', 'Asha', 'Example', '+1 555 0100', ''],
-    ['Example', 'Kiran', 'Example', '', ''],
-    ['Sample', 'Sam', 'Sample', '+44 20 7946 0000', some],
+    ['Example', 'bride', 'Asha', 'Example', '+1 555 0100', ''],
+    ['Example', '', 'Kiran', 'Example', '', ''],
+    ['Sample', 'groom', 'Sam', 'Sample', '+44 20 7946 0000', some],
   ]);
+}
+
+/** Side can go on any row of a family: copy it to the family's other rows. */
+function fillSide(rows: Record<string, string>[]) {
+  const group = (r: Record<string, string>) => (r.party_key || r.family || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const side = new Map<string, string>();
+  for (const r of rows) if (r.side?.trim() && !side.has(group(r))) side.set(group(r), r.side.trim());
+  for (const r of rows) if (!r.side?.trim() && side.has(group(r))) r.side = side.get(group(r))!;
 }
 
 function ImportModal({ events, onClose, onDone }: { events: EventRow[]; onClose: () => void; onDone: () => void }) {
@@ -581,6 +589,7 @@ function ImportModal({ events, onClose, onDone }: { events: EventRow[]; onClose:
       !cols.includes('first_name') && 'First name',
     ].filter(Boolean);
     if (missing.length) return setErr(`Missing column(s): ${missing.join(', ')}. Start from the template.`);
+    fillSide(parsed);
     setRows(parsed);
     await run(parsed, true);
   };
@@ -597,9 +606,10 @@ function ImportModal({ events, onClose, onDone }: { events: EventRow[]; onClose:
   return (
     <Modal title="Import guests from CSV" onClose={onClose} wide>
       <div className="stack">
-        <p>One row per guest, with 5 columns: <strong>Family, First name, Last name, Phone, Events</strong>. Only Family and First name are required.</p>
+        <p>One row per guest, with 6 columns: <strong>Family, Side, First name, Last name, Phone, Events</strong>. Only Family and First name are required.</p>
         <ul className="small muted">
           <li><strong>Family</strong>: type the same word on every row of one family (e.g. <code>Mistry</code>). It only groups people; the name guests see is made from their names automatically.</li>
+          <li><strong>Side</strong>: <code>bride</code>, <code>groom</code> or <code>both</code>. Once per family is enough (any row); blank means both.</li>
           <li><strong>Phone</strong>: with the country code, e.g. <code>+1 555 123 4567</code>.</li>
           <li><strong>Events</strong>: leave blank to invite to every event, or list codes separated by <code>;</code> ({events.map((e) => e.slug).join(', ')}).</li>
           <li>Uploading again updates people already on the list (matched by name) instead of adding them twice. Nobody is deleted.</li>

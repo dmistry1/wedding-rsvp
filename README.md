@@ -247,11 +247,12 @@ cd admin && npx playwright test     # 10 browser tests on a throwaway DB
 
 ### CSV import format
 
-One row per guest, 5 columns. Download the template from **Guests → Import CSV**.
+One row per guest, 6 columns. Download the template from **Guests → Import CSV**.
 
 | Column | Notes |
 |---|---|
 | `Family` * | Same value on every row of one family, e.g. `Mistry`. It only groups rows; the family's name is generated from its guests. |
+| `Side` | `bride` / `groom` / `both`, on any row of the family. Blank = both |
 | `First name` * | |
 | `Last name` | |
 | `Phone` | With country code, e.g. `+91 98765 43210` |
@@ -259,7 +260,7 @@ One row per guest, 5 columns. Download the template from **Guests → Import CSV
 
 Families and guests already added in the admin are matched by guest name, so they aren't duplicated.
 
-The original columns still work as optional extras: `party_key` (instead of `Family`), `side`, `tags`, `notes`, `guest_key`, `is_child` (`yes`/`no`) and `plus_one` (`yes` adds an unnamed plus-one invited to the same events).
+The original columns still work as optional extras: `party_key` (instead of `Family`), `tags`, `notes`, `guest_key`, `is_child` (`yes`/`no`) and `plus_one` (`yes` adds an unnamed plus-one invited to the same events).
 
 How an import behaves:
 - Every import shows a **preview first**, and nothing is saved until you click Import.
