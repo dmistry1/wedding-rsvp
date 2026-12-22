@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { resetTestDb, sql } from './db';
+import { waitForApi } from '../../admin/e2e/global-setup';
 
 export default async function globalSetup() {
   resetTestDb();
@@ -12,6 +13,7 @@ export default async function globalSetup() {
     insert into public.invitations (guest_id, event_id)
     select g.id, e.id from public.guests g, public.events e, p where g.party_id = p.id and e.slug in ('ceremony', 'reception');
   `);
+  await waitForApi('http://localhost:5179');
   // Fresh production bundle for the idempotency test.
   execFileSync('npx', ['vite', 'build', '--logLevel', 'error'], { cwd: path.resolve(import.meta.dirname, '..'), stdio: 'inherit' });
 }
