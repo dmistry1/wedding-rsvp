@@ -9,6 +9,8 @@ export interface FormState {
   answers: Map<string, AnswerValue>;                      // answerKey()
   names: Map<string, { first: string; last: string }>;    // plus-one names
   bringing: Map<string, boolean>;                         // plus-one id -> "bringing a guest?" (unset = not answered)
+  bringingAny?: boolean;                                  // "Bringing any guests?" (families who may add guests)
+  nextNew: number;                                        // counter for guests added on this form (ids new-1, new-2…)
   phone: string;                                          // as typed (national or +international)
   country: string;                                        // dialling code, e.g. '+1', or '' = typed with +
 }
@@ -31,7 +33,12 @@ export function initState(data: PartyData): FormState {
     const mine = data.responses.filter((r) => r.guest_id === g.id);
     if (mine.length) bringing.set(g.id, mine.some((r) => r.status === 'attending') || !!g.first_name);
   }
-  return { data, statuses, answers, names, bringing, phone: '', country: '+1' };
+  const st: FormState = { data, statuses, answers, names, bringing, phone: '', country: '+1', nextNew: 0 };
+  if (canAddGuests(st)) {
+    if (plusOnes(st).some((g) => bringing.get(g.id) === true)) st.bringingAny = true;
+    else if (data.responses.length) st.bringingAny = false;   // answered before, brought nobody
+  }
+  return st;
 }
 
 // ---- Plus-ones ("Bringing a guest?") ------------------------------------------
@@ -52,6 +59,50 @@ export function setBringing(s: FormState, gid: string, yes: boolean) {
     if (!yes) s.statuses.set(respKey(gid, e.id), 'declined');
     else if (was === false) s.statuses.delete(respKey(gid, e.id));   // let them choose again
   }
+}
+
+// ---- Bringing any number of guests (when the family may add them) ---------------
+
+/** Families may add their own guests (up to guests_allowed in total). */
+export const canAddGuests = (s: FormState) => (s.data.party.guests_allowed ?? 0) > 0;
+export const isNewGuest = (gid: string) => gid.startsWith('new-');
+/** The guests they're bringing, in order. */
+export const bringingGuests = (s: FormState) => plusOnes(s).filter((g) => s.bringing.get(g.id) === true);
+export const roomForMore = (s: FormState) => plusOnes(s).length < (s.data.party.guests_allowed ?? 0);
+
+/** Adds a blank guest, invited wherever the family's first guest is. */
+export function addGuest(s: FormState): string {
+  const host = s.data.guests.find((g) => !g.is_plus_one)!;
+  const id = `new-${++s.nextNew}`;
+  s.data.guests.push({ id, first_name: null, last_name: null, is_child: false, is_plus_one: true, plus_one_of: host.id, needs_name: true });
+  for (const e of s.data.events) if (e.guest_ids.includes(host.id)) e.guest_ids.push(id);
+  s.names.set(id, { first: '', last: '' });
+  s.bringing.set(id, true);
+  return id;
+}
+
+/** Removes a guest: one added on this form disappears; one already saved is declined everywhere. */
+export function removeGuest(s: FormState, gid: string) {
+  if (!isNewGuest(gid)) return setBringing(s, gid, false);
+  s.data.guests = s.data.guests.filter((g) => g.id !== gid);
+  for (const e of s.data.events) e.guest_ids = e.guest_ids.filter((x) => x !== gid);
+  for (const k of [...s.statuses.keys()]) if (k.startsWith(`${gid}|`)) s.statuses.delete(k);
+  for (const k of [...s.answers.keys()]) if (k.split('|')[1] === gid) s.answers.delete(k);
+  s.names.delete(gid);
+  s.bringing.delete(gid);
+}
+
+/** Yes/No to "Bringing any guests?". Yes starts with one guest; No removes them all. */
+export function setBringingAny(s: FormState, yes: boolean) {
+  s.bringingAny = yes;
+  if (!yes) {
+    for (const g of plusOnes(s)) removeGuest(s, g.id);
+    return;
+  }
+  if (bringingGuests(s).length) return;
+  const saved = plusOnes(s).find((g) => !isNewGuest(g.id));
+  if (saved) setBringing(s, saved.id, true);
+  else addGuest(s);
 }
 
 // ---- Names ---------------------------------------------------------------
@@ -152,7 +203,14 @@ export const fieldId = {
 
 export function validate(s: FormState): FormError[] {
   const errors: FormError[] = [];
-  for (const g of plusOnes(s)) {
+  if (canAddGuests(s)) {
+    if (s.bringingAny === undefined) {
+      errors.push({ message: 'Please let us know if you’re bringing any guests', target: fieldId.bringing('any') });
+    }
+    for (const g of bringingGuests(s)) {
+      if (!s.names.get(g.id)?.first.trim()) errors.push({ message: 'Please add your guest’s name', target: fieldId.plusOne(g.id) });
+    }
+  } else for (const g of plusOnes(s)) {
     const host = guestById(s, g.plus_one_of ?? '');
     const many = plusOnes(s).length > 1;
     if (!s.bringing.has(g.id)) {
@@ -196,7 +254,7 @@ export function buildPayload(s: FormState) {
     }
   }
   const guests = s.data.guests
-    .filter((g) => g.is_plus_one)
+    .filter((g) => g.is_plus_one && !isNewGuest(g.id))
     .map((g) => {
       const n = s.bringing.get(g.id) ? s.names.get(g.id) ?? { first: '', last: '' } : { first: '', last: '' };
       return { guest_id: g.id, first_name: n.first.trim(), last_name: n.last.trim() };
@@ -207,7 +265,13 @@ export function buildPayload(s: FormState) {
     return { question_id: q.id, guest_id: guestId, event_id: eventId, value: isEmpty(v) ? null : v ?? null };
   });
   const phone = s.data.party.has_phone ? null : fullPhone(s);
-  return { responses, guests, answers, ...(phone ? { phone } : {}) };
+  const newGuests = bringingGuests(s)
+    .filter((g) => isNewGuest(g.id))
+    .map((g) => {
+      const n = s.names.get(g.id) ?? { first: '', last: '' };
+      return { id: g.id, first_name: n.first.trim(), last_name: n.last.trim() };
+    });
+  return { responses, guests, answers, ...(newGuests.length ? { new_guests: newGuests } : {}), ...(phone ? { phone } : {}) };
 }
 
 /** Events at least one person in the party is attending (for the calendar). */

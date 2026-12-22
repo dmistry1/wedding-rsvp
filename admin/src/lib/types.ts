@@ -29,6 +29,8 @@ export interface Answer { question_id: string; guest_id: string | null; event_id
 
 export interface PartyRow {
   id: string; label: string; side: Side; tags: string[]; notes: string | null;
+  /** Guests this family may bring (null = the default in Settings). */
+  max_guests: number | null;
   external_key: string | null; created_at: string; updated_at: string; last_activity: string | null;
   guests: GuestRow[]; answers: Answer[];
 }
@@ -39,6 +41,8 @@ export interface Settings {
   couple_names: string; rsvp_deadline: string | null; rsvp_open: boolean; timezone: string;
   rsvp_page_url: string | null;
   whatsapp_message: string;
+  /** How many guests each family may add on the RSVP form (0 = none). */
+  max_guests: number;
 }
 
 export interface Dashboard {

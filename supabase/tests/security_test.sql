@@ -570,13 +570,12 @@ begin
 end;
 $$;
 
--- 14. "Bringing a guest?" for every family + required phone (0011, 0014).
--- No plus-one row until the guest says yes.
+-- 14. Guests added on the form, up to the family's limit + required phone (0011, 0015).
 reset role;
 do $$
-declare pid uuid; g1 uuid; g2 uuid; po uuid; ev uuid; r jsonb;
+declare pid uuid; g1 uuid; g2 uuid; ev uuid; r jsonb; base jsonb;
 begin
-  update public.settings set auto_plus_one = true, rsvp_open = true, rsvp_deadline = null;
+  update public.settings set max_guests = 2, rsvp_open = true, rsvp_deadline = null;
   update public.questions set is_active = false;   -- test rolls back
   select id into ev from public.events where is_active order by starts_at limit 1;
   insert into public.parties (label) values ('Auto PO family') returning id into pid;
@@ -586,67 +585,61 @@ begin
   if exists (select 1 from public.guests where party_id = pid and is_plus_one) then
     raise exception 'FAIL: a plus-one row was added automatically';
   end if;
-  -- The form still offers one plus-one, hosted by the first guest, invited where they are.
   set local role anon;
   r := public.rsvp_get_party(pid);
-  select (x ->> 'id')::uuid into po from jsonb_array_elements(r -> 'guests') x where (x ->> 'is_plus_one')::boolean;
-  if po is null or (select count(*) from jsonb_array_elements(r -> 'guests') x where (x ->> 'is_plus_one')::boolean) <> 1
-     or (select x ->> 'plus_one_of' from jsonb_array_elements(r -> 'guests') x where (x ->> 'is_plus_one')::boolean) <> g1::text
-     or not ((r -> 'events' -> 0 -> 'guest_ids') @> to_jsonb(po)) then
-    raise exception 'FAIL: virtual plus-one not offered: %', r;
+  if (r -> 'party' ->> 'guests_allowed')::int <> 2 or jsonb_array_length(r -> 'guests') <> 2 then
+    raise exception 'FAIL: guests_allowed / guest list: %', r;
   end if;
+  base := jsonb_build_array(
+    jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
+    jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'));
   -- No phone on file and none given -> PHONE_REQUIRED (nothing saved).
-  perform pg_temp.expect_error(pid, jsonb_build_object('responses', jsonb_build_array(
-    jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
-    jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
-    jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'declined'))),
-    'PHONE_REQUIRED', 'party without a phone');
-  perform pg_temp.expect_error(pid, jsonb_build_object('phone', '555-1234', 'responses', jsonb_build_array(
-    jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
-    jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
-    jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'declined'))),
-    'INVALID_PAYLOAD', 'phone without country code');
-  -- "Not bringing a guest": saved, and still no plus-one row.
-  r := public.rsvp_submit(pid, jsonb_build_object('phone', '+1 (555) 010-9999', 'responses', jsonb_build_array(
-    jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
-    jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
-    jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'declined')),
-    'guests', jsonb_build_array(jsonb_build_object('guest_id', po, 'first_name', '', 'last_name', ''))));
+  perform pg_temp.expect_error(pid, jsonb_build_object('responses', base), 'PHONE_REQUIRED', 'party without a phone');
+  perform pg_temp.expect_error(pid, jsonb_build_object('phone', '555-1234', 'responses', base), 'INVALID_PAYLOAD', 'phone without country code');
+  r := public.rsvp_submit(pid, jsonb_build_object('phone', '+1 (555) 010-9999', 'responses', base));
   if not (r ->> 'ok')::boolean or r ->> 'phone_hint' <> '••• 9999' then raise exception 'FAIL: submit with phone returned %', r; end if;
+  -- A new guest attending without a name is refused.
+  perform pg_temp.expect_error(pid, jsonb_build_object(
+    'responses', base || jsonb_build_array(jsonb_build_object('guest_id', 'new-1', 'event_id', ev, 'status', 'attending')),
+    'new_guests', jsonb_build_array(jsonb_build_object('id', 'new-1', 'first_name', ''))),
+    'PLUS_ONE_NAME_REQUIRED', 'unnamed new guest');
+  -- Two new guests: the one coming is created; the one not coming is dropped.
+  r := public.rsvp_submit(pid, jsonb_build_object('phone', '+15550000000',
+    'responses', base || jsonb_build_array(
+      jsonb_build_object('guest_id', 'new-1', 'event_id', ev, 'status', 'attending'),
+      jsonb_build_object('guest_id', 'new-2', 'event_id', ev, 'status', 'declined')),
+    'new_guests', jsonb_build_array(
+      jsonb_build_object('id', 'new-1', 'first_name', 'Cara', 'last_name', 'Zed'),
+      jsonb_build_object('id', 'new-2', 'first_name', 'Dev'))));
+  if (r ->> 'attending')::int <> 3 then raise exception 'FAIL: adding a guest -> %', r; end if;
+  -- One more (limit 2) is fine; a third is refused.
+  r := public.rsvp_submit(pid, jsonb_build_object(
+    'responses', base || jsonb_build_array(jsonb_build_object('guest_id', 'new-1', 'event_id', ev, 'status', 'attending')),
+    'new_guests', jsonb_build_array(jsonb_build_object('id', 'new-1', 'first_name', 'Eli'))));
+  perform pg_temp.expect_error(pid, jsonb_build_object(
+    'responses', base || jsonb_build_array(jsonb_build_object('guest_id', 'new-1', 'event_id', ev, 'status', 'attending')),
+    'new_guests', jsonb_build_array(jsonb_build_object('id', 'new-1', 'first_name', 'Fay'))),
+    'TOO_MANY_GUESTS', 'over the limit');
   reset role;
-  if exists (select 1 from public.guests where party_id = pid and is_plus_one) then
-    raise exception 'FAIL: declining the guest created a plus-one row';
+  if (select string_agg(first_name, ',' order by sort_order) from public.guests where party_id = pid and is_plus_one and plus_one_of = g1) <> 'Cara,Eli' then
+    raise exception 'FAIL: added guests are %', (select string_agg(coalesce(first_name, '?'), ',') from public.guests where party_id = pid and is_plus_one);
   end if;
-  -- Attending without a name is refused (and creates nothing).
-  set local role anon;
-  perform pg_temp.expect_error(pid, jsonb_build_object('responses', jsonb_build_array(
-    jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
-    jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
-    jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'attending'))),
-    'PLUS_ONE_NAME_REQUIRED', 'unnamed guest attending');
-  -- "Bringing a guest": the plus-one is created, named, and RSVPd. The phone on file isn't overwritten.
-  r := public.rsvp_submit(pid, jsonb_build_object('phone', '+15550000000', 'responses', jsonb_build_array(
-    jsonb_build_object('guest_id', g1, 'event_id', ev, 'status', 'attending'),
-    jsonb_build_object('guest_id', g2, 'event_id', ev, 'status', 'attending'),
-    jsonb_build_object('guest_id', po, 'event_id', ev, 'status', 'attending')),
-    'guests', jsonb_build_array(jsonb_build_object('guest_id', po, 'first_name', 'Cara', 'last_name', 'Zed'))));
-  if (r ->> 'attending')::int <> 3 then raise exception 'FAIL: bringing a guest -> %', r; end if;
-  reset role;
-  if (select first_name from public.guests where id = po and party_id = pid and is_plus_one and plus_one_of = g1) is distinct from 'Cara' then
-    raise exception 'FAIL: plus-one not created with the name';
+  if (select count(*) from public.responses r join public.invitations i on i.id = r.invitation_id
+      join public.guests g on g.id = i.guest_id where g.party_id = pid and g.is_plus_one and r.status = 'attending') <> 2 then
+    raise exception 'FAIL: added guests not RSVPd';
   end if;
-  if (select count(*) from jsonb_array_elements(public.rsvp_get_party(pid) -> 'guests') x where (x ->> 'is_plus_one')::boolean) <> 1 then
-    raise exception 'FAIL: a second plus-one offered after the real one exists';
-  end if;
+  -- A per-family override wins over the default.
+  update public.parties set max_guests = 0 where id = pid;
+  if (public.rsvp_get_party(pid) -> 'party' ->> 'guests_allowed')::int <> 0 then raise exception 'FAIL: family override ignored'; end if;
   if (select phone from public.guests where id = g1) <> '+15550109999' then
     raise exception 'FAIL: phone stored as %', (select phone from public.guests where id = g1);
   end if;
   delete from public.invitations where guest_id = g1 and event_id = ev;
-  if exists (select 1 from public.invitations where guest_id = po and event_id = ev) then
-    raise exception 'FAIL: plus-one invitation not removed with host''s';
+  if exists (select 1 from public.invitations i join public.guests g on g.id = i.guest_id where g.party_id = pid and g.is_plus_one and i.event_id = ev) then
+    raise exception 'FAIL: plus-one invitations not removed with host''s';
   end if;
-  update public.settings set auto_plus_one = false;
-  raise notice 'PASS 14: "bringing a guest?" for every family, plus-one only created on yes, phone required';
+  update public.settings set max_guests = 0;
+  raise notice 'PASS 14: guests added on the form up to the family limit, phone required';
 end;
 $$;
 
@@ -675,7 +668,7 @@ reset role;
 do $$
 declare pid uuid; ev uuid;
 begin
-  update public.settings set auto_plus_one = true;
+  update public.settings set max_guests = 3;
   select id into ev from public.events where is_active order by starts_at limit 1;
   insert into public.parties (label) values ('x') returning id into pid;
   with g as (insert into public.guests (party_id, first_name, last_name, sort_order)
@@ -684,7 +677,7 @@ begin
   if exists (select 1 from public.guests where party_id = pid and is_plus_one) then
     raise exception 'FAIL: adding a family created a plus-one';
   end if;
-  update public.settings set auto_plus_one = false;
+  update public.settings set max_guests = 0;
   raise notice 'PASS 16: adding a family adds only the people listed';
 end;
 $$;

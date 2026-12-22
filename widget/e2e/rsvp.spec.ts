@@ -335,29 +335,40 @@ test('"No" hides the plus-one and declines them everywhere', async ({ page }) =>
   expect(rows.every((r) => r.status === 'declined')).toBe(true);
 });
 
-test('a family with no plus-one on the list can still bring a guest (created only on "Yes")', async ({ page }) => {
-  await sql(`update settings set auto_plus_one = true`);
+test('a family can add several guests, up to its limit (created only on submit)', async ({ page }) => {
+  await sql(`update settings set max_guests = 3`);
   try {
     await sql(`with p as (insert into parties (label) values ('x') returning id),
       g as (insert into guests (party_id, first_name, last_name, sort_order) select id, 'Zelda', 'Quokka', 10 from p returning id)
       insert into invitations (guest_id, event_id) select g.id, e.id from g, events e where e.slug = 'ceremony'`);
     const plusOnes = () => sql(`select g.first_name from guests g join parties p on p.id = g.party_id
-      where p.label like 'Zelda Quokka%' and g.is_plus_one`);
+      where p.label like 'Zelda Quokka%' and g.is_plus_one order by g.sort_order`);
     expect(await plusOnes()).toHaveLength(0);   // nothing added to the guest list
 
     await search(page, 'Zelda Quokka');
-    await page.getByRole('radiogroup', { name: 'Bringing a guest?' }).getByText('Yes', { exact: true }).click();
+    await page.getByRole('radiogroup', { name: 'Bringing any guests?' }).getByText('Yes', { exact: true }).click();
+    await expect(page.getByLabel('First name')).toBeFocused();
     await page.getByLabel('First name').fill('Otto');
     await page.getByLabel('Last name').fill('Quokka');
-    await choose(page, 'Ceremony', 'Zelda Quokka', 'Attending');
-    await choose(page, 'Ceremony', 'Otto Quokka', 'Attending');
+    const add = page.getByRole('button', { name: '+ Add another guest' });
+    await add.click();
+    await page.getByLabel('First name').nth(1).fill('Pia');
+    await add.click();
+    await page.getByLabel('First name').nth(2).fill('Remy');
+    await expect(add).toHaveCount(0);   // limit of 3 reached
+    await expect(page.getByText('That’s the most guests we can add here.')).toBeVisible();
+    await page.getByRole('button', { name: 'Remove Remy' }).click();
+    await expect(page.getByLabel('First name')).toHaveCount(2);
+    await expect(add).toBeVisible();
+
+    await event(page, 'Ceremony').getByRole('button', { name: 'Everyone’s attending' }).click();
     await page.getByRole('group', { name: /room block/ }).getByText('Yes').click();
     await fillPhone(page);
     await page.getByRole('button', { name: 'Review RSVP' }).click();
     await page.getByRole('button', { name: 'Submit RSVP' }).click();
     await expect(page.getByRole('heading', { name: /Thank you/ })).toBeVisible();
-    expect(await plusOnes()).toEqual([{ first_name: 'Otto' }]);
+    expect(await plusOnes()).toEqual([{ first_name: 'Otto' }, { first_name: 'Pia' }]);
   } finally {
-    await sql(`update settings set auto_plus_one = false`);
+    await sql(`update settings set max_guests = 0`);
   }
 });

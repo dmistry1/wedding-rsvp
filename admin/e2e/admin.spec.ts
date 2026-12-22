@@ -96,6 +96,14 @@ test('add a party, edit a guest, add a plus-one, invite all', async ({ page }) =
   await expect(page.getByLabel('Tim Testerson invited to Ceremony')).toBeChecked();
   await expect(page.getByLabel('Tim Testerson invited to Haldi')).toBeChecked();
   await expect(page.getByRole('button', { name: 'Tara & Tim Testerson', exact: true })).toBeVisible();
+
+  // Per-family guest limit overrides the default (blank = default).
+  const limit = page.getByLabel('Guests they can bring');
+  await expect(limit).toHaveAttribute('placeholder', 'Default (0)');
+  await limit.fill('2');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  expect(await sql(`select max_guests from parties where label = 'Tara & Tim Testerson'`)).toEqual([{ max_guests: 2 }]);
 });
 
 test('CSV import: preview, errors block, then import', async ({ page }) => {
@@ -266,6 +274,12 @@ test('settings: close RSVPs and manage admins', async ({ page }) => {
   await expect(page.getByText('Settings saved')).toBeVisible();
   const [{ rsvp_deadline }] = await sql<{ rsvp_deadline: Date }>(`select rsvp_deadline from settings`);
   expect(rsvp_deadline.toISOString()).toBe('2027-08-02T06:59:00.000Z');
+
+  await page.getByLabel('Guests each family can bring').fill('3');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Settings saved').first()).toBeVisible();
+  await expect.poll(async () => (await sql<{ max_guests: number }>(`select max_guests from settings`))[0].max_guests).toBe(3);
+  await sql(`update settings set max_guests = 0`);
 
   await page.getByLabel('New admin email').fill('Partner@Example.com');
   await page.getByRole('button', { name: 'Add admin' }).click();

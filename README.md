@@ -245,6 +245,14 @@ Against your hosted project (real password login): copy `admin/.env.example` to 
 cd admin && npx playwright test     # 10 browser tests on a throwaway DB
 ```
 
+### Guests families can bring
+
+On the RSVP form every family is asked **"Bringing any guests?"**. If they say yes, they add their guests one at a time ("+ Add another guest"), up to a limit:
+- **Settings → Guests each family can bring** is the default (0 = no extra guests).
+- A family's details on **Guests** has **Guests they can bring** to override it for that family (blank = default).
+
+Their guests only appear in the admin once the RSVP is submitted, under their real names.
+
 ### CSV import format
 
 One row per guest, 6 columns. Download the template from **Guests → Import CSV**.

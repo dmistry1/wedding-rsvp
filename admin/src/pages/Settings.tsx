@@ -29,7 +29,7 @@ function RsvpSettings({ settings: s, reload }: { settings: Settings; reload: () 
   const { ask, dialog } = useConfirm();
   const [f, setF] = useState({
     couple_names: s.couple_names, deadline: toZonedInput(s.rsvp_deadline, s.timezone), timezone: s.timezone,
-    rsvp_page_url: s.rsvp_page_url ?? '', whatsapp_message: s.whatsapp_message,
+    rsvp_page_url: s.rsvp_page_url ?? '', whatsapp_message: s.whatsapp_message, max_guests: String(s.max_guests),
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const deadlinePassed = s.rsvp_deadline && new Date(s.rsvp_deadline) < new Date();
@@ -46,6 +46,7 @@ function RsvpSettings({ settings: s, reload }: { settings: Settings; reload: () 
       rsvp_deadline: f.deadline ? fromZonedInput(f.deadline, f.timezone) : null,
       rsvp_page_url: f.rsvp_page_url.trim() || null,
       whatsapp_message: f.whatsapp_message.trim() || s.whatsapp_message,
+      max_guests: Math.min(20, Math.max(0, Math.floor(Number(f.max_guests) || 0))),
     }).eq('id', true)), 'Settings saved');
     if (ok) await reload();
   };
@@ -73,6 +74,9 @@ function RsvpSettings({ settings: s, reload }: { settings: Settings; reload: () 
         <label className="field"><span>RSVP page URL (used in WhatsApp links)</span><input type="url" placeholder="https://www.yoursite.com/rsvp" value={f.rsvp_page_url} onChange={set('rsvp_page_url')} /></label>
         <label className="field"><span>Venue timezone</span><input required value={f.timezone} onChange={set('timezone')} />
           <small className="muted">IANA name, e.g. America/Mazatlan (Los Cabos).</small></label>
+        <label className="field"><span>Guests each family can bring</span>
+          <input type="number" min={0} max={20} inputMode="numeric" value={f.max_guests} onChange={set('max_guests')} />
+          <small className="muted">Families can add up to this many guests on the RSVP form (0 = no extra guests). You can change it for one family on the Guests page.</small></label>
         <label className="field span-2"><span>WhatsApp reminder message</span>
           <textarea rows={3} value={f.whatsapp_message} onChange={set('whatsapp_message')} />
           <small className="muted">Used by the WhatsApp buttons on the Guests page. <code>{'{{first_names}}'}</code> becomes “Deep” or “Ashish &amp; Nimisha” (or the family name for 3+ people), <code>{'{{couple_names}}'}</code> your names, and <code>{'{{rsvp_link}}'}</code> a link that opens their RSVP directly.</small></label>

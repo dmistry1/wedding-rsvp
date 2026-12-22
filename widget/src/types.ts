@@ -62,7 +62,8 @@ export interface Question {
 }
 
 export interface PartyData {
-  party: { id: string; label: string; has_phone?: boolean; phone_hint?: string | null };
+  /** guests_allowed: how many guests the family may bring in total (0 = only the plus-ones already on the list). */
+  party: { id: string; label: string; has_phone?: boolean; phone_hint?: string | null; guests_allowed?: number };
   guests: Guest[];
   events: RsvpEvent[];
   responses: { guest_id: string; event_id: string; status: Status }[];

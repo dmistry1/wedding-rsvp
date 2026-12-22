@@ -4,9 +4,9 @@ import { ApiError, type Api } from './api';
 import { h } from './dom';
 import { buildIcs, downloadFile, formatAnswer, formatDate, groupByDay } from './format';
 import {
-  answerKey, applies, attendingEvents, buildPayload, eventQuestions, fieldId, guestById,
-  COUNTRIES, guestName, guestQuestions, initState, partyQuestions, plusOnes, respKey, setBringing, validate,
-  visibleGuestIds, type FormState,
+  addGuest, answerKey, applies, attendingEvents, bringingGuests, buildPayload, canAddGuests, eventQuestions, fieldId,
+  guestById, COUNTRIES, guestName, guestQuestions, initState, partyQuestions, plusOnes, removeGuest, respKey,
+  roomForMore, setBringing, setBringingAny, validate, visibleGuestIds, type FormState,
 } from './logic';
 import { renderQuestion } from './questions';
 import type { PublicSettings, SearchMatch, Status, SubmitResult } from './types';
@@ -29,6 +29,7 @@ function errorText(e: unknown): string {
     case 'REQUIRED_MISSING':
     case 'INVALID_ANSWER':
     case 'PLUS_ONE_NAME_REQUIRED':
+    case 'TOO_MANY_GUESTS':
     case 'PHONE_REQUIRED':
       return e.detail || 'Please check your answers.';
     default:
@@ -243,7 +244,7 @@ export class RsvpApp {
 
   // ---- 3. form -----------------------------------------------------------------
 
-  private showForm() {
+  private showForm(focusId?: string) {
     const s = this.state!;
     const tz = this.tz;
     const refreshers: (() => void)[] = [];
@@ -267,18 +268,20 @@ export class RsvpApp {
     const hasResponded = s.data.responses.length > 0;
     const errorBox = h('div', { class: 'nd-errors', tabindex: '-1', hidden: true });
 
-    const plusOneFields = (gid: string) => {
+    const plusOneFields = (gid: string, title = 'Who are you bringing?', remove?: Node) => {
       const n = s.names.get(gid) ?? { first: '', last: '' };
       s.names.set(gid, n);
-      const update = () => this.view.querySelectorAll(`[data-gname="${gid}"]`).forEach((el) => {
-        el.textContent = guestName(s, guestById(s, gid)!);
-      });
+      const update = () => {
+        const name = guestName(s, guestById(s, gid)!);
+        this.view.querySelectorAll(`[data-gname="${gid}"]`).forEach((el) => (el.textContent = name));
+        this.view.querySelectorAll(`[data-remove="${gid}"]`).forEach((el) => el.setAttribute('aria-label', `Remove ${name}`));
+      };
       const first = h('input', { id: fieldId.plusOne(gid), class: 'nd-input', autocomplete: 'off', maxlength: 100, value: n.first });
       const last = h('input', { id: `${fieldId.plusOne(gid)}-last`, class: 'nd-input', autocomplete: 'off', maxlength: 100, value: n.last });
       first.addEventListener('input', () => { n.first = first.value; update(); });
       last.addEventListener('input', () => { n.last = last.value; update(); });
       return h('div', { class: 'nd-plusone' },
-        h('p', { class: 'nd-label' }, 'Who are you bringing?'),
+        h('div', { class: 'nd-plusone-head' }, h('p', { class: 'nd-label' }, title), remove ?? null),
         h('div', { class: 'nd-name-row' },
           h('div', { class: 'nd-field' }, h('label', { class: 'nd-sublabel', for: first.id }, 'First name', h('span', { class: 'nd-req', 'aria-hidden': 'true' }, ' *')), first),
           h('div', { class: 'nd-field' }, h('label', { class: 'nd-sublabel', for: last.id }, 'Last name'), last),
@@ -432,7 +435,49 @@ export class RsvpApp {
     // "Bringing a guest?" — one question per plus-one instead of a
     // Yes/No for them at every event.
     const pos = plusOnes(s);
-    const bringingCard = pos.length ? h('section', { class: 'nd-card nd-bring' },
+    // Families who may add guests: one "Bringing any guests?" question, then
+    // a name row per guest with "Add another guest". Adding or removing a
+    // guest changes the event cards too, so the form is redrawn.
+    const redraw = (focusId?: string) => this.showForm(focusId);
+    const multiCard = () => {
+      const opt = (yes: boolean, label: string) =>
+        h('label', { class: 'nd-pill' },
+          h('input', {
+            type: 'radio', name: 'bring-any', value: yes ? 'yes' : 'no', class: 'nd-visually-hidden',
+            checked: s.bringingAny === yes, id: yes ? fieldId.bringing('any') : undefined,
+            onchange: () => {
+              setBringingAny(s, yes);
+              const first = bringingGuests(s)[0];
+              redraw(yes && first ? fieldId.plusOne(first.id) : fieldId.bringing('any'));
+            },
+          }),
+          h('span', null, label));
+      const guests = bringingGuests(s);
+      return h('section', { class: 'nd-card nd-bring' },
+        h('h3', { class: 'nd-h3', id: 'nd-bring-l-any' }, 'Bringing any guests?'),
+        h('p', { class: 'nd-help' }, 'You’re welcome to bring guests to the celebrations.'),
+        h('div', { class: 'nd-pills', role: 'radiogroup', 'aria-labelledby': 'nd-bring-l-any' }, opt(true, 'Yes'), opt(false, 'No')),
+        s.bringingAny ? [
+          guests.map((g, i) => plusOneFields(g.id, guests.length > 1 ? `Guest ${i + 1}` : 'Who are you bringing?',
+            h('button', {
+              type: 'button', class: 'nd-link nd-remove', 'aria-label': `Remove ${guestName(s, g)}`, 'data-remove': g.id,
+              onclick: () => {
+                removeGuest(s, g.id);
+                if (!bringingGuests(s).length) s.bringingAny = false;
+                redraw(s.bringingAny ? 'nd-add-guest' : fieldId.bringing('any'));
+              },
+            }, 'Remove'))),
+          roomForMore(s)
+            ? h('button', {
+                type: 'button', id: 'nd-add-guest', class: 'nd-btn nd-btn-outline nd-add-guest',
+                onclick: () => redraw(fieldId.plusOne(addGuest(s))),
+              }, '+ Add another guest')
+            : h('p', { class: 'nd-help' }, 'That’s the most guests we can add here. Please reach out to us for more.'),
+          h('p', { class: 'nd-help nd-bring-next' }, 'Then let us know below which events they’ll join.'),
+        ] : null,
+      );
+    };
+    const bringingCard = canAddGuests(s) ? multiCard() : pos.length ? h('section', { class: 'nd-card nd-bring' },
       pos.map((g) => {
         const host = guestById(s, g.plus_one_of ?? '');
         const title = pos.length > 1 && host?.first_name ? `Is ${host.first_name} bringing a guest?` : 'Bringing a guest?';
@@ -481,6 +526,7 @@ export class RsvpApp {
         ),
       ),
     );
+    if (focusId) this.focusField(focusId);
   }
 
   private focusField(id: string) {
@@ -502,7 +548,17 @@ export class RsvpApp {
       submit.textContent = 'Sending…';
       status.replaceChildren();
       try {
-        this.lastResult = await this.api!.submit(s.data.party.id, buildPayload(s));
+        const payload = buildPayload(s);
+        this.lastResult = await this.api!.submit(s.data.party.id, payload);
+        if ('new_guests' in payload) {
+          // Guests added on this form now exist: reload so edits use their real ids.
+          const fresh = await this.api!.getParty(s.data.party.id).catch(() => null);
+          if (fresh) {
+            this.state = initState(fresh);
+            this.showDone();
+            return;
+          }
+        }
         // Reflect what's now saved (e.g. the phone number we just stored).
         s.data.responses = [...s.statuses].map(([k, st]) => {
           const [guest_id, event_id] = k.split('|');

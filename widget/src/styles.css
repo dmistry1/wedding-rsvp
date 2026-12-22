@@ -186,6 +186,10 @@ select.nd-input.nd-country { padding-right: 8px; }
 .nd-bring-item + .nd-bring-item { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--nd-color-border); }
 .nd-bring .nd-plusone { margin-top: 16px; }
 .nd-bring-next { margin: 12px 0 0; }
+.nd-plusone-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.nd-remove { min-height: 44px; padding: 0 4px; }
+.nd-bring .nd-plusone + .nd-plusone { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--nd-color-border); }
+.nd-add-guest { margin-top: 16px; }
 .nd-all[hidden], .nd-guest-row[hidden] { display: none; }
 
 /* "Everyone's attending": a centred outline button between the details and the guests */

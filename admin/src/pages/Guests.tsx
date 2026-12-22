@@ -7,13 +7,14 @@ import { fmtDateTime, relativeTime } from '../lib/tz';
 import { contactsVcf, waLink, type WaSettings } from '../lib/whatsapp';
 import type { EventRow, GuestList, GuestRow, GuestStatus, ImportResult, PartyRow, QuestionRow, Side, Status } from '../lib/types';
 
-type ListData = GuestList & { wa: WaSettings };
+type ListData = GuestList & { wa: WaSettings; maxGuests: number };
 const loadList = async (): Promise<ListData> => {
-  const [list, wa] = await Promise.all([
+  const [list, st] = await Promise.all([
     must(supabase.rpc('admin_guest_list')) as Promise<GuestList>,
-    must(supabase.from('settings').select('couple_names, rsvp_page_url, whatsapp_message').single()) as Promise<WaSettings>,
+    must(supabase.from('settings').select('couple_names, rsvp_page_url, whatsapp_message, max_guests').single()) as Promise<WaSettings & { max_guests: number }>,
   ]);
-  return { ...list, wa };
+  const { max_guests, ...wa } = st;
+  return { ...list, wa, maxGuests: max_guests };
 };
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -167,8 +168,10 @@ function PartyRowView({ party: p, status, attending, open, onToggle, data, reloa
 function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: ListData; reload: () => Promise<void> }) {
   const act = useAction();
   const { ask, dialog } = useConfirm();
-  const [form, setForm] = useState({ side: p.side, tags: p.tags.join(', '), notes: p.notes ?? '' });
-  const dirty = form.side !== p.side || form.tags !== p.tags.join(', ') || form.notes !== (p.notes ?? '');
+  const maxStr = p.max_guests === null ? '' : String(p.max_guests);
+  const [form, setForm] = useState({ side: p.side, tags: p.tags.join(', '), notes: p.notes ?? '', max: maxStr });
+  const dirty = form.side !== p.side || form.tags !== p.tags.join(', ') || form.notes !== (p.notes ?? '') || form.max !== maxStr;
+  const added = p.guests.filter((g) => g.is_plus_one).length;
 
   const saveParty = async (e: FormEvent) => {
     e.preventDefault();
@@ -176,6 +179,7 @@ function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: ListDa
       side: form.side,
       tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
       notes: form.notes.trim() || null,
+      max_guests: form.max.trim() === '' ? null : Math.min(20, Math.max(0, Math.floor(Number(form.max) || 0))),
     }).eq('id', p.id)), 'Saved');
     if (ok) await reload();
   };
@@ -212,6 +216,9 @@ function PartyDetail({ party: p, data, reload }: { party: PartyRow; data: ListDa
           </select>
         </label>
         <label className="field"><span>Tags (comma separated)</span><input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} /></label>
+        <label className="field"><span>Guests they can bring</span>
+          <input type="number" min={0} max={20} inputMode="numeric" placeholder={`Default (${data.maxGuests})`} value={form.max} onChange={(e) => setForm({ ...form, max: e.target.value })} />
+          <small className="muted">Leave blank to use the default from Settings. {added > 0 && `They’ve added ${added} so far.`}</small></label>
         <label className="field span-2"><span>Notes (admins only)</span><textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         <div className="row span-2">
           <button className="btn btn-primary btn-sm" disabled={!dirty}>Save details</button>
